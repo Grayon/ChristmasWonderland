@@ -1,0 +1,823 @@
+{
+  "elements": [
+    {
+      "id": "snow",
+      "nameZh": "冰雪",
+      "nameEn": "Snow",
+      "category": "BASIC",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_snow",
+      "accentHex": "#FF6EC6FF",
+      "secondaryHex": "#FFE9FAFF",
+      "summaryZh": "掌心的一片初雪，轻轻一碰就结出六角冰花。",
+      "targetScale": 1.0,
+      "isBasic": true
+    },
+    {
+      "id": "pine",
+      "nameZh": "松木",
+      "nameEn": "Pine",
+      "category": "BASIC",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_pine",
+      "accentHex": "#FF40C987",
+      "secondaryHex": "#FFB6E897",
+      "summaryZh": "揉开一小束松针，冬天的森林就有了香气。",
+      "targetScale": 1.0,
+      "isBasic": true
+    },
+    {
+      "id": "flame",
+      "nameZh": "暖火",
+      "nameEn": "Warm Flame",
+      "category": "BASIC",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_flame",
+      "accentHex": "#FFFF8345",
+      "secondaryHex": "#FFFFDA83",
+      "summaryZh": "取自壁炉的一簇小火，能把寒夜烤得暖融融。",
+      "targetScale": 1.0,
+      "isBasic": true
+    },
+    {
+      "id": "starlight",
+      "nameZh": "星光",
+      "nameEn": "Starlight",
+      "category": "BASIC",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_starlight",
+      "accentHex": "#FFFFD463",
+      "secondaryHex": "#FFFFF3C7",
+      "summaryZh": "从夜空摘下的小星星，照亮藏在枝叶里的秘密。",
+      "targetScale": 1.0,
+      "isBasic": true
+    },
+    {
+      "id": "magic_dust",
+      "nameZh": "圣诞魔尘",
+      "nameEn": "Magic Dust",
+      "category": "MATERIAL",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_magic_dust",
+      "accentHex": "#FFCC9AFF",
+      "secondaryHex": "#FFFFE798",
+      "summaryZh": "两颗星星相碰，落下一捧会让玩偶醒来的金粉。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "ice_crystal",
+      "nameZh": "冰晶雪花",
+      "nameEn": "Ice Crystal",
+      "category": "MATERIAL",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_ice_crystal",
+      "accentHex": "#FF81ECFF",
+      "secondaryHex": "#FFC3D9FF",
+      "summaryZh": "星光穿过雪片，冻成一枚透明的小棱镜。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "bell",
+      "nameZh": "金色铃铛",
+      "nameEn": "Golden Bell",
+      "category": "MATERIAL",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_bell",
+      "accentHex": "#FFFFBF42",
+      "secondaryHex": "#FFFFECAE",
+      "summaryZh": "摇一摇，清脆的铃声能传到很远的雪地。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "sugar",
+      "nameZh": "冬日糖霜",
+      "nameEn": "Frosting Sugar",
+      "category": "MATERIAL",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_sugar",
+      "accentHex": "#FFFFE9EB",
+      "secondaryHex": "#FFFFFBCC",
+      "summaryZh": "从热可可里结出的糖粒，像雪一样细。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "gingerbread",
+      "nameZh": "香烤姜饼",
+      "nameEn": "Gingerbread",
+      "category": "MATERIAL",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_gingerbread",
+      "accentHex": "#FFDF8B47",
+      "secondaryHex": "#FFFFE0AC",
+      "summaryZh": "刚出炉的姜饼，边缘还冒着肉桂香。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "ribbon",
+      "nameZh": "红金丝带",
+      "nameEn": "Festive Ribbon",
+      "category": "MATERIAL",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_ribbon",
+      "accentHex": "#FFEE4658",
+      "secondaryHex": "#FFFFD36D",
+      "summaryZh": "魔尘在火光里抽成金丝，织进一条红缎带。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "frost",
+      "nameZh": "晶莹冬霜",
+      "nameEn": "Winter Frost",
+      "category": "MATERIAL",
+      "spatialRole": "INGREDIENT",
+      "modelName": "elem_frost",
+      "accentHex": "#FF8EBCFF",
+      "secondaryHex": "#FFD7F9FF",
+      "summaryZh": "一层薄霜沿着冰晶生长，悄悄描出冬日的轮廓。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "cocoa",
+      "nameZh": "热可可",
+      "nameEn": "Hot Cocoa",
+      "category": "TABLE_GIFT",
+      "spatialRole": "TABLE_PROP",
+      "modelName": "prop_cocoa",
+      "accentHex": "#FFCF5544",
+      "secondaryHex": "#FFFFE1BC",
+      "summaryZh": "桌上多了一杯热可可，棉花糖正在慢慢融化。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "candle",
+      "nameZh": "圣诞暖烛",
+      "nameEn": "Festive Candle",
+      "category": "TABLE_GIFT",
+      "spatialRole": "TABLE_PROP",
+      "modelName": "prop_candle",
+      "accentHex": "#FFFFA649",
+      "secondaryHex": "#FFFFF2AF",
+      "summaryZh": "松香蜡烛亮起来，烛影在桌边轻轻摇晃。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "gift_box",
+      "nameZh": "圣诞礼盒",
+      "nameEn": "Gift Box",
+      "category": "TABLE_GIFT",
+      "spatialRole": "TABLE_PROP",
+      "modelName": "prop_gift_box",
+      "accentHex": "#FFE83E52",
+      "secondaryHex": "#FFFFE083",
+      "summaryZh": "红纸金带包起一颗星，等你轻拍盒盖。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "candy_cane",
+      "nameZh": "拐杖糖罐",
+      "nameEn": "Candy Cane Jar",
+      "category": "TABLE_GIFT",
+      "spatialRole": "TABLE_PROP",
+      "modelName": "prop_candy_cane",
+      "accentHex": "#FFFF5869",
+      "secondaryHex": "#FFE9FFFA",
+      "summaryZh": "一把红白相间的薄荷糖，弯弯地探出罐口。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "snow_globe",
+      "nameZh": "雪景水晶球",
+      "nameEn": "Snow Globe",
+      "category": "TABLE_GIFT",
+      "spatialRole": "TABLE_PROP",
+      "modelName": "prop_snow_globe",
+      "accentHex": "#FF66CBE9",
+      "secondaryHex": "#FFFFF2D4",
+      "summaryZh": "圆圆的玻璃罩里，藏着一座下雪的小村庄。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "gingerbread_house",
+      "nameZh": "暖光姜饼屋",
+      "nameEn": "Gingerbread House",
+      "category": "TABLE_GIFT",
+      "spatialRole": "TABLE_PROP",
+      "modelName": "prop_gingerbread_house",
+      "accentHex": "#FFCF7846",
+      "secondaryHex": "#FFFAD69B",
+      "summaryZh": "两片姜饼搭起小屋，糖霜屋檐下透出灯光。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "music_box",
+      "nameZh": "圣诞八音盒",
+      "nameEn": "Music Box",
+      "category": "TABLE_GIFT",
+      "spatialRole": "TABLE_PROP",
+      "modelName": "prop_music_box",
+      "accentHex": "#FFEBA64B",
+      "secondaryHex": "#FFA44243",
+      "summaryZh": "星光落在齿轮上，小小的旋转木马奏起冬日小调。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "santa_hat",
+      "nameZh": "圣诞绒帽",
+      "nameEn": "Santa Hat",
+      "category": "TABLE_GIFT",
+      "spatialRole": "TABLE_PROP",
+      "modelName": "prop_santa_hat",
+      "accentHex": "#FFE32E45",
+      "secondaryHex": "#FFFFFAF5",
+      "summaryZh": "红绒白边的小圣诞帽，既能摆上桌面，也能戴在小动物或圣诞树顶。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "snowman",
+      "nameZh": "蹦跳雪人",
+      "nameEn": "Bouncy Snowman",
+      "category": "CREATURE",
+      "spatialRole": "FLOOR_CREATURE",
+      "modelName": "prop_snowman",
+      "accentHex": "#FFB4EAFF",
+      "secondaryHex": "#FFE74B52",
+      "summaryZh": "两团雪叠在一起，戴上围巾就开始蹦跳。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "penguin",
+      "nameZh": "围巾企鹅",
+      "nameEn": "Scarf Penguin",
+      "category": "CREATURE",
+      "spatialRole": "FLOOR_CREATURE",
+      "modelName": "prop_penguin",
+      "accentHex": "#FF75B8EA",
+      "secondaryHex": "#FFFFB55A",
+      "summaryZh": "小企鹅踩着碎步，在客厅里找最凉快的地方。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "reindeer",
+      "nameZh": "红鼻驯鹿",
+      "nameEn": "Red-Nosed Reindeer",
+      "category": "CREATURE",
+      "spatialRole": "FLOOR_CREATURE",
+      "modelName": "prop_reindeer",
+      "accentHex": "#FFC98449",
+      "secondaryHex": "#FFFF5D50",
+      "summaryZh": "循着铃声跑来的驯鹿，鼻尖亮得像小灯。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "arctic_fox",
+      "nameZh": "星尾雪狐",
+      "nameEn": "Arctic Fox",
+      "category": "CREATURE",
+      "spatialRole": "FLOOR_CREATURE",
+      "modelName": "prop_arctic_fox",
+      "accentHex": "#FFABD9FF",
+      "secondaryHex": "#FFE9DBFF",
+      "summaryZh": "小雪狐轻轻掠过地板，尾巴上沾着点点星光。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "gingerbread_man",
+      "nameZh": "奔跑姜饼人",
+      "nameEn": "Gingerbread Man",
+      "category": "CREATURE",
+      "spatialRole": "FLOOR_CREATURE",
+      "modelName": "prop_gingerbread_man",
+      "accentHex": "#FFDD8844",
+      "secondaryHex": "#FFFFF4CD",
+      "summaryZh": "姜饼长出了糖霜脚丫，一落地就跑了起来。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "christmas_elf",
+      "nameZh": "提灯小精灵",
+      "nameEn": "Lantern Elf",
+      "category": "CREATURE",
+      "spatialRole": "FLOOR_CREATURE",
+      "modelName": "prop_christmas_elf",
+      "accentHex": "#FF42C88A",
+      "secondaryHex": "#FFFFD46C",
+      "summaryZh": "一位提着暖灯的小访客，正忙着检查礼物。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "xmas_tree",
+      "nameZh": "客厅圣诞树",
+      "nameEn": "Christmas Tree",
+      "category": "LANDMARK_WALL",
+      "spatialRole": "FLOOR_LANDMARK",
+      "modelName": "prop_xmas_tree",
+      "accentHex": "#FF289E69",
+      "secondaryHex": "#FFD2F0BA",
+      "summaryZh": "两枝松木扎下根来，在客厅里长成一棵圣诞树。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "fireplace",
+      "nameZh": "暖火壁炉",
+      "nameEn": "Cozy Fireplace",
+      "category": "LANDMARK_WALL",
+      "spatialRole": "FLOOR_LANDMARK",
+      "modelName": "prop_fireplace",
+      "accentHex": "#FFEA704A",
+      "secondaryHex": "#FFFFD595",
+      "summaryZh": "红砖围住跳动的柴火，壁炉架上留着挂袜子的位置。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "glowing_tree",
+      "nameZh": "星光圣诞树",
+      "nameEn": "Glowing Christmas Tree",
+      "category": "LANDMARK_WALL",
+      "spatialRole": "FLOOR_LANDMARK",
+      "modelName": "prop_glowing_tree",
+      "accentHex": "#FF4BD395",
+      "secondaryHex": "#FFFFD254",
+      "summaryZh": "树顶的星星亮起，枝头的灯也一盏盏醒来。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "santa_sleigh",
+      "nameZh": "驯鹿雪橇",
+      "nameEn": "Santa's Sleigh",
+      "category": "LANDMARK_WALL",
+      "spatialRole": "FLOOR_LANDMARK",
+      "modelName": "prop_santa_sleigh",
+      "accentHex": "#FFDA3748",
+      "secondaryHex": "#FFF4C567",
+      "summaryZh": "装满礼物的红雪橇停在身边，等着出发的信号。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "wreath",
+      "nameZh": "冬青花环",
+      "nameEn": "Holly Wreath",
+      "category": "LANDMARK_WALL",
+      "spatialRole": "WALL_DECOR",
+      "modelName": "prop_wreath",
+      "accentHex": "#FF32AD70",
+      "secondaryHex": "#FFEF495B",
+      "summaryZh": "松枝绕成一个圆，系上红蝴蝶结挂到墙边。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "stockings",
+      "nameZh": "暖红圣诞袜",
+      "nameEn": "Christmas Stockings",
+      "category": "LANDMARK_WALL",
+      "spatialRole": "WALL_DECOR",
+      "modelName": "prop_stockings",
+      "accentHex": "#FFDC374A",
+      "secondaryHex": "#FFFFF1CC",
+      "summaryZh": "软绒绒的红袜子一字排开，等着装进惊喜。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "ice_window",
+      "nameZh": "冰花魔法窗",
+      "nameEn": "Frosted Magic Window",
+      "category": "LANDMARK_WALL",
+      "spatialRole": "WALL_DECOR",
+      "modelName": "prop_ice_window",
+      "accentHex": "#FF78C4FF",
+      "secondaryHex": "#FFFFECA0",
+      "summaryZh": "冰花爬上窗棂，窗外露出一小片星夜。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "fairy_lights",
+      "nameZh": "暖金彩灯串",
+      "nameEn": "Warm Fairy Lights",
+      "category": "LANDMARK_WALL",
+      "spatialRole": "WALL_DECOR",
+      "modelName": "prop_fairy_lights",
+      "accentHex": "#FFFFD56A",
+      "secondaryHex": "#FFFFF2C0",
+      "summaryZh": "一串暖金小灯沿着墙顶亮起，像星星排成了队。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "snowfall",
+      "nameZh": "全屋飘雪",
+      "nameEn": "Room Snowfall",
+      "category": "WONDERLAND",
+      "spatialRole": "ROOM_ATMOSPHERE",
+      "modelName": "elem_snowfall",
+      "accentHex": "#FF99DDFF",
+      "secondaryHex": "#FFF8FCFF",
+      "summaryZh": "抬头看，细小的雪花正从头顶飘落。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "winter_wonderland",
+      "nameZh": "冰雪奇境",
+      "nameEn": "Winter Wonderland",
+      "category": "WONDERLAND",
+      "spatialRole": "ROOM_ATMOSPHERE",
+      "modelName": "elem_wonderland",
+      "accentHex": "#FF76D6FD",
+      "secondaryHex": "#FFCED7FF",
+      "summaryZh": "薄霜描出家具的边缘，整个房间披上冬装。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "aurora",
+      "nameZh": "圣诞极光",
+      "nameEn": "Christmas Aurora",
+      "category": "WONDERLAND",
+      "spatialRole": "ROOM_ATMOSPHERE",
+      "modelName": "elem_aurora",
+      "accentHex": "#FF5BE7BD",
+      "secondaryHex": "#FFB7A3FF",
+      "summaryZh": "翠绿和浅紫色的光带在天花板下缓缓流动。",
+      "targetScale": 1.0,
+      "isBasic": false
+    },
+    {
+      "id": "santa_miracle",
+      "nameZh": "圣诞奇迹",
+      "nameEn": "Santa's Miracle",
+      "category": "WONDERLAND",
+      "spatialRole": "ROOM_ATMOSPHERE",
+      "modelName": "elem_santa_miracle",
+      "accentHex": "#FFFFD254",
+      "secondaryHex": "#FFF46468",
+      "summaryZh": "极光照亮雪夜，载着礼物的雪橇从头顶飞过。",
+      "targetScale": 1.0,
+      "isBasic": false
+    }
+  ],
+  "recipes": [
+    {
+      "a": "snow",
+      "b": "snow",
+      "result": "snowman",
+      "isPrimary": true
+    },
+    {
+      "a": "pine",
+      "b": "pine",
+      "result": "xmas_tree",
+      "isPrimary": true
+    },
+    {
+      "a": "flame",
+      "b": "flame",
+      "result": "fireplace",
+      "isPrimary": true
+    },
+    {
+      "a": "starlight",
+      "b": "starlight",
+      "result": "magic_dust",
+      "isPrimary": true
+    },
+    {
+      "a": "snow",
+      "b": "pine",
+      "result": "penguin",
+      "isPrimary": true
+    },
+    {
+      "a": "snow",
+      "b": "flame",
+      "result": "cocoa",
+      "isPrimary": true
+    },
+    {
+      "a": "snow",
+      "b": "starlight",
+      "result": "ice_crystal",
+      "isPrimary": true
+    },
+    {
+      "a": "pine",
+      "b": "flame",
+      "result": "candle",
+      "isPrimary": true
+    },
+    {
+      "a": "pine",
+      "b": "starlight",
+      "result": "gift_box",
+      "isPrimary": true
+    },
+    {
+      "a": "flame",
+      "b": "starlight",
+      "result": "bell",
+      "isPrimary": true
+    },
+    {
+      "a": "cocoa",
+      "b": "flame",
+      "result": "sugar",
+      "isPrimary": true
+    },
+    {
+      "a": "cocoa",
+      "b": "snow",
+      "result": "sugar",
+      "isPrimary": false
+    },
+    {
+      "a": "sugar",
+      "b": "flame",
+      "result": "gingerbread",
+      "isPrimary": true
+    },
+    {
+      "a": "sugar",
+      "b": "pine",
+      "result": "gingerbread",
+      "isPrimary": false
+    },
+    {
+      "a": "magic_dust",
+      "b": "flame",
+      "result": "ribbon",
+      "isPrimary": true
+    },
+    {
+      "a": "gift_box",
+      "b": "flame",
+      "result": "ribbon",
+      "isPrimary": false
+    },
+    {
+      "a": "ice_crystal",
+      "b": "snow",
+      "result": "frost",
+      "isPrimary": true
+    },
+    {
+      "a": "sugar",
+      "b": "frost",
+      "result": "candy_cane",
+      "isPrimary": true
+    },
+    {
+      "a": "sugar",
+      "b": "ice_crystal",
+      "result": "candy_cane",
+      "isPrimary": false
+    },
+    {
+      "a": "ice_crystal",
+      "b": "snowman",
+      "result": "snow_globe",
+      "isPrimary": true
+    },
+    {
+      "a": "ice_crystal",
+      "b": "xmas_tree",
+      "result": "snow_globe",
+      "isPrimary": false
+    },
+    {
+      "a": "gingerbread",
+      "b": "gingerbread",
+      "result": "gingerbread_house",
+      "isPrimary": true
+    },
+    {
+      "a": "gingerbread",
+      "b": "fireplace",
+      "result": "gingerbread_house",
+      "isPrimary": false
+    },
+    {
+      "a": "bell",
+      "b": "starlight",
+      "result": "music_box",
+      "isPrimary": true
+    },
+    {
+      "a": "bell",
+      "b": "gift_box",
+      "result": "music_box",
+      "isPrimary": false
+    },
+    {
+      "a": "ribbon",
+      "b": "snow",
+      "result": "santa_hat",
+      "isPrimary": true
+    },
+    {
+      "a": "gift_box",
+      "b": "snow",
+      "result": "santa_hat",
+      "isPrimary": false
+    },
+    {
+      "a": "bell",
+      "b": "snow",
+      "result": "reindeer",
+      "isPrimary": true
+    },
+    {
+      "a": "bell",
+      "b": "snowman",
+      "result": "reindeer",
+      "isPrimary": false
+    },
+    {
+      "a": "frost",
+      "b": "magic_dust",
+      "result": "arctic_fox",
+      "isPrimary": true
+    },
+    {
+      "a": "ice_crystal",
+      "b": "flame",
+      "result": "arctic_fox",
+      "isPrimary": false
+    },
+    {
+      "a": "gingerbread",
+      "b": "magic_dust",
+      "result": "gingerbread_man",
+      "isPrimary": true
+    },
+    {
+      "a": "gingerbread",
+      "b": "starlight",
+      "result": "gingerbread_man",
+      "isPrimary": false
+    },
+    {
+      "a": "magic_dust",
+      "b": "gift_box",
+      "result": "christmas_elf",
+      "isPrimary": true
+    },
+    {
+      "a": "magic_dust",
+      "b": "pine",
+      "result": "christmas_elf",
+      "isPrimary": false
+    },
+    {
+      "a": "xmas_tree",
+      "b": "starlight",
+      "result": "glowing_tree",
+      "isPrimary": true
+    },
+    {
+      "a": "xmas_tree",
+      "b": "fairy_lights",
+      "result": "glowing_tree",
+      "isPrimary": false
+    },
+    {
+      "a": "reindeer",
+      "b": "gift_box",
+      "result": "santa_sleigh",
+      "isPrimary": true
+    },
+    {
+      "a": "reindeer",
+      "b": "starlight",
+      "result": "santa_sleigh",
+      "isPrimary": false
+    },
+    {
+      "a": "pine",
+      "b": "ribbon",
+      "result": "wreath",
+      "isPrimary": true
+    },
+    {
+      "a": "pine",
+      "b": "bell",
+      "result": "wreath",
+      "isPrimary": false
+    },
+    {
+      "a": "fireplace",
+      "b": "ribbon",
+      "result": "stockings",
+      "isPrimary": true
+    },
+    {
+      "a": "fireplace",
+      "b": "gift_box",
+      "result": "stockings",
+      "isPrimary": false
+    },
+    {
+      "a": "ice_crystal",
+      "b": "candle",
+      "result": "ice_window",
+      "isPrimary": true
+    },
+    {
+      "a": "frost",
+      "b": "bell",
+      "result": "ice_window",
+      "isPrimary": false
+    },
+    {
+      "a": "candle",
+      "b": "starlight",
+      "result": "fairy_lights",
+      "isPrimary": true
+    },
+    {
+      "a": "candle",
+      "b": "magic_dust",
+      "result": "fairy_lights",
+      "isPrimary": false
+    },
+    {
+      "a": "frost",
+      "b": "snow",
+      "result": "snowfall",
+      "isPrimary": true
+    },
+    {
+      "a": "frost",
+      "b": "ice_crystal",
+      "result": "snowfall",
+      "isPrimary": false
+    },
+    {
+      "a": "snowfall",
+      "b": "ice_crystal",
+      "result": "winter_wonderland",
+      "isPrimary": true
+    },
+    {
+      "a": "snowfall",
+      "b": "snowman",
+      "result": "winter_wonderland",
+      "isPrimary": false
+    },
+    {
+      "a": "snowfall",
+      "b": "starlight",
+      "result": "aurora",
+      "isPrimary": true
+    },
+    {
+      "a": "winter_wonderland",
+      "b": "magic_dust",
+      "result": "aurora",
+      "isPrimary": false
+    },
+    {
+      "a": "glowing_tree",
+      "b": "santa_sleigh",
+      "result": "santa_miracle",
+      "isPrimary": true
+    },
+    {
+      "a": "aurora",
+      "b": "glowing_tree",
+      "result": "santa_miracle",
+      "isPrimary": false
+    },
+    {
+      "a": "aurora",
+      "b": "santa_sleigh",
+      "result": "santa_miracle",
+      "isPrimary": false
+    }
+  ]
+}

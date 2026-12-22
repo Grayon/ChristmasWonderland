@@ -1,0 +1,65 @@
+app:
+  id: "7722051445738061851"
+  name: "合成圣诞树"
+  slogan: "无需扫描，把你的真实房间变成会下雪、有壁炉和生灵漫步的圣诞奇境"
+  description: |-
+    【PICO × TRAE 圣诞空间奇境参赛作品】
+
+    无需繁琐扫描，一戴上头显，就在你的真实客厅、卧室或展厅里开启一场温暖的圣诞魔法。
+
+    《合成圣诞树》是一款专为 PICO OS 6 全屋混合现实打造的圣诞沙盒体验。在身前悬浮的金色冬青炼金环中，抓取「冰雪、松木、暖火、星光」四大基础元素自由碰撞融合，亲手把壁炉、圣诞树、礼盒、吊顶拉花、飘雪、极光和飞天驯鹿雪橇带进你真实的家里。
+
+    ## 核心亮点
+    - **37 种圣诞元素 · 56 条配方**：从「冰雪、松木、暖火、星光」出发，融合出热可可、红蜡烛、发光圣诞树、开放式流火壁炉、雪人、企鹅、驯鹿、北极狐、圣诞精灵、圣诞帽、迷你袜、全屋极光与圣诞雪橇，随时打开「图鉴」与「神谕」查看提示。
+    - **零配置全屋 MR 空间感知**：自动适配真实客厅、卧室、展厅，无需提前扫房引导；16 帧流火壁炉与 12 帧蓝芯烛火自带柔和暖光氛围，并支持一键开关空间网格霜花透视。
+    - **家具自由挪位 & 生灵抓抛互动**：壁炉、圣诞树与桌面礼盒均可直接抓取拖拽重排位置（地面金环实时引导）；地面漫步的北极狐、企鹅、驯鹿等 6 种骨骼生灵均可抓起互动、空中扑腾、甩手抛飞并 Q 弹回弹。
+    - **小饰品自由装扮**：合成「圣诞帽」「迷你圣诞袜」「铃铛」，直接吸附戴到小动物头顶或挂上壁炉黄铜挂钩与圣诞树枝头。
+    - **一键「30s 奇境」独立演示**：点击左上角面板「30s奇境」，在独立沙盒中快速纵览 25 步炼金演化与全屋奇境，退出演示后完整保留原有进度。
+    - **自然双手 / 手柄 / 单指针全兼容**：支持双手抓取合成、手柄射线操作与单指点选快捷操作，随时随地轻松游玩。
+  tags:
+    - "vibelab_server_vibe_app_tag_casual_puzzle"
+  category: "game"
+  icon: "vibelab/assets/icon_1024x1024.jpg"
+  landscape: "vibelab/assets/cover_landscape_2560x1440.jpg"
+  detail_images:
+    - "vibelab/assets/detail_01_fullroom_night.jpg"
+    - "vibelab/assets/detail_02_fullroom_day.jpg"
+    - "vibelab/assets/detail_03_fireplace_realtime.jpg"
+    - "vibelab/assets/detail_04_two_hand_alchemy.jpg"
+    - "vibelab/assets/detail_05_fox_throw_interaction.jpg"
+    - "vibelab/assets/detail_06_reindeer_dressup.jpg"
+    - "vibelab/assets/detail_07_sleigh_grand_finale.jpg"
+  videos:
+    - file: "docs/showcase/ChristmasGenesisLab_Store_Trailer.mp4"
+      cover: "vibelab/assets/trailer_cover_2560x1440.jpg"
+
+version:
+  name: "1.0.0"
+  notes: |-
+    参加「圣诞空间奇境」征集赛
+
+    首发版本 v1.0.0（正式名称：合成圣诞树）：
+    - 零配置全屋 MR 空间感知与客厅 / 卧室 / 展厅多房型自适应布局。
+    - 37 种圣诞元素、56 条炼金配方、图鉴 / 房间 / 神谕 SpatialUI 空间窗口与一键「30s奇境」独立演示。
+    - 开放式 16 帧流火壁炉、12 帧烛火、全屋飘雪 / 极光 / 吊顶拉花 / 飞天驯鹿雪橇氛围特效。
+    - 家具自由拖拽重排、6 种骨骼生灵抓抛 Q 弹互动，以及圣诞帽 / 迷你袜 / 铃铛吸附装扮。
+    - 全新满底 3D 正方形商店图标（已通过圆角与圆形裁切安全区验证）、2.5K 横版主视觉海报、7 张带文案说明的 2.5K 详情图与 V7 全栈性能优化。
+  contact_email: "aq52@qq.com"
+  review_notes: |-
+    1. **一键体验完整奇境**：启动后无需扫描引导。点击左上角悬浮面板「30s奇境」，即可在独立沙盒中纵览 25 步炼金演化、壁炉、雪景、生灵与飞天雪橇；结束后自动恢复原进度（中途也可点击「退出演示」）。
+    2. **基础元素合成**：在身前炼金环抓取两颗球碰撞松手，或依次点击素材栏两颗元素后点「合成」。例如：「冰雪 + 暖火 → 热可可」、「暖火 + 暖火 → 圣诞壁炉」、「松木 + 松木 → 圣诞树」。
+    3. **家具自由拖拽摆放**：直接抓取或用射线拖住壁炉、圣诞树或桌面礼盒移动，地面会出现金色落点引导环，松手即可固定新位置。
+    4. **生灵抓抛互动**：抓取地面漫步的北极狐、企鹅或驯鹿（会空中扑腾摇摆），甩手松开即可观察抛物线飞行与 Q 弹落地回弹。
+    5. **饰品装扮与空间窗口**：合成「圣诞帽」或「圣诞袜」拖拽至小动物头顶、壁炉挂钩或圣诞树枝头吸附装扮；点击面板「图鉴」「房间」「网格」可分别体验图鉴、神谕提示与空间网格霜花透视（100% 支持单指针与手柄完成）。
+
+build:
+  repo_url: "https://github.com/Grayon/ChristmasWonderland"
+  repo_visibility: "public"
+  tech_stack: "android_spatial"
+  ai_tool: "Codex CLI"
+  ai_model: "GPT-6.3-Astra"
+  features:
+    - "hand_tracking"
+    - "mixed_reality"
+    - "controller_support"
+  teammates: []

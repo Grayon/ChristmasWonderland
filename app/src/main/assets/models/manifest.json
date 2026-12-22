@@ -1,0 +1,1758 @@
+{
+  "version": 1,
+  "units": "m",
+  "handedness": "right",
+  "up": "+Y",
+  "stageForward": "-Z",
+  "front": "+Z",
+  "dimensionsOrder": [
+    "widthX",
+    "heightY",
+    "depthZ"
+  ],
+  "count": 42,
+  "triangles": 64396,
+  "glbBytes": 3143188,
+  "models": {
+    "decor_ceiling_garland": {
+      "file": "decor_ceiling_garland.glb",
+      "role": "environment",
+      "pivot": "center",
+      "min": [
+        -2.0999999046325684,
+        -0.3400000035762787,
+        -0.12999999523162842
+      ],
+      "max": [
+        2.0999999046325684,
+        0.3400000035762787,
+        0.12999999523162842
+      ],
+      "dimensions": [
+        4.2,
+        0.68,
+        0.26
+      ],
+      "triangles": 1624,
+      "vertices": 1877,
+      "bytes": 81116,
+      "materials": [
+        "opt_foliage_matte",
+        "opt_metallic",
+        "opt_emissive_bulbs"
+      ],
+      "emissive": {
+        "opt_foliage_matte": [
+          0.025,
+          0.065,
+          0.032
+        ],
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_bulbs": [
+          0.42,
+          0.36,
+          0.28
+        ]
+      }
+    },
+    "decor_floor_snow_blanket": {
+      "file": "decor_floor_snow_blanket.glb",
+      "role": "environment",
+      "pivot": "bottom_center",
+      "min": [
+        -0.75,
+        0.0,
+        -0.574999988079071
+      ],
+      "max": [
+        0.75,
+        0.07500000298023224,
+        0.574999988079071
+      ],
+      "dimensions": [
+        1.5,
+        0.075,
+        1.15
+      ],
+      "triangles": 996,
+      "vertices": 984,
+      "bytes": 42904,
+      "materials": [
+        "opt_floor_snow"
+      ],
+      "emissive": {
+        "opt_floor_snow": [
+          0.42,
+          0.48,
+          0.56
+        ]
+      }
+    },
+    "decor_ledge_snow": {
+      "file": "decor_ledge_snow.glb",
+      "role": "environment",
+      "pivot": "ledge_top",
+      "min": [
+        -0.9399999976158142,
+        -0.14000000059604645,
+        -0.14000000059604645
+      ],
+      "max": [
+        0.9399999976158142,
+        0.09000000357627869,
+        0.14000000059604645
+      ],
+      "dimensions": [
+        1.88,
+        0.23,
+        0.28
+      ],
+      "triangles": 1102,
+      "vertices": 1673,
+      "bytes": 69500,
+      "materials": [
+        "opt_ledge_snow",
+        "opt_icicle_opaque"
+      ],
+      "emissive": {
+        "opt_ledge_snow": [
+          0.44,
+          0.5,
+          0.58
+        ],
+        "opt_icicle_opaque": [
+          0.35,
+          0.72,
+          0.95
+        ]
+      }
+    },
+    "elem_aurora": {
+      "file": "elem_aurora.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.04557079076766968,
+        -0.044566430151462555,
+        -0.015963278710842133
+      ],
+      "max": [
+        0.04557079076766968,
+        0.044566430151462555,
+        0.015963278710842133
+      ],
+      "dimensions": [
+        0.091142,
+        0.089133,
+        0.031927
+      ],
+      "triangles": 632,
+      "vertices": 600,
+      "bytes": 29204,
+      "materials": [
+        "opt_emissive_cool",
+        "opt_metallic",
+        "opt_emissive_warm"
+      ],
+      "emissive": {
+        "opt_emissive_cool": [
+          0.35,
+          0.92,
+          1.0
+        ],
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_bell": {
+      "file": "elem_bell.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.034986089915037155,
+        -0.03941204026341438,
+        -0.034986089915037155
+      ],
+      "max": [
+        0.034986089915037155,
+        0.03941204026341438,
+        0.034986089915037155
+      ],
+      "dimensions": [
+        0.069972,
+        0.078824,
+        0.069972
+      ],
+      "triangles": 810,
+      "vertices": 615,
+      "bytes": 29488,
+      "materials": [
+        "opt_metallic",
+        "opt_matte"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_flame": {
+      "file": "elem_flame.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.03686286136507988,
+        -0.042680975049734116,
+        -0.03094370663166046
+      ],
+      "max": [
+        0.03686286136507988,
+        0.042680975049734116,
+        0.03094370663166046
+      ],
+      "dimensions": [
+        0.073726,
+        0.085362,
+        0.061887
+      ],
+      "triangles": 464,
+      "vertices": 402,
+      "bytes": 20924,
+      "materials": [
+        "opt_emissive_fire",
+        "opt_emissive_warm",
+        "opt_metallic"
+      ],
+      "emissive": {
+        "opt_emissive_fire": [
+          1.0,
+          0.3,
+          0.08
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ],
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_frost": {
+      "file": "elem_frost.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.042185477912425995,
+        -0.04795891419053078,
+        -0.006850942503660917
+      ],
+      "max": [
+        0.042185477912425995,
+        0.04795891419053078,
+        0.006850942503660917
+      ],
+      "dimensions": [
+        0.084371,
+        0.095918,
+        0.013702
+      ],
+      "triangles": 480,
+      "vertices": 584,
+      "bytes": 28608,
+      "materials": [
+        "opt_snow",
+        "opt_emissive_cool",
+        "opt_metallic",
+        "opt_emissive_warm"
+      ],
+      "emissive": {
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ],
+        "opt_emissive_cool": [
+          0.35,
+          0.92,
+          1.0
+        ],
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_gingerbread": {
+      "file": "elem_gingerbread.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.046539705246686935,
+        -0.04768640920519829,
+        -0.01403692178428173
+      ],
+      "max": [
+        0.046539705246686935,
+        0.04768640920519829,
+        0.01403692178428173
+      ],
+      "dimensions": [
+        0.093079,
+        0.095373,
+        0.028074
+      ],
+      "triangles": 836,
+      "vertices": 632,
+      "bytes": 30352,
+      "materials": [
+        "opt_matte",
+        "opt_metallic"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_ice_crystal": {
+      "file": "elem_ice_crystal.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.03768002241849899,
+        -0.043694645166397095,
+        -0.02259332872927189
+      ],
+      "max": [
+        0.03768002241849899,
+        0.043694645166397095,
+        0.02259332872927189
+      ],
+      "dimensions": [
+        0.07536,
+        0.087389,
+        0.045187
+      ],
+      "triangles": 316,
+      "vertices": 475,
+      "bytes": 22736,
+      "materials": [
+        "opt_matte",
+        "opt_emissive_cool",
+        "opt_metallic"
+      ],
+      "emissive": {
+        "opt_emissive_cool": [
+          0.35,
+          0.92,
+          1.0
+        ],
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_magic_dust": {
+      "file": "elem_magic_dust.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.043319713324308395,
+        -0.04642993211746216,
+        -0.01332488376647234
+      ],
+      "max": [
+        0.043319713324308395,
+        0.04642993211746216,
+        0.01332488376647234
+      ],
+      "dimensions": [
+        0.086639,
+        0.09286,
+        0.02665
+      ],
+      "triangles": 494,
+      "vertices": 819,
+      "bytes": 36308,
+      "materials": [
+        "opt_metallic",
+        "opt_emissive_violet",
+        "opt_emissive_warm"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_violet": [
+          0.55,
+          0.23,
+          1.0
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_pine": {
+      "file": "elem_pine.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.02844351716339588,
+        -0.03838718682527542,
+        -0.02219981886446476
+      ],
+      "max": [
+        0.02844351716339588,
+        0.03838718682527542,
+        0.02219981886446476
+      ],
+      "dimensions": [
+        0.056887,
+        0.076774,
+        0.0444
+      ],
+      "triangles": 386,
+      "vertices": 599,
+      "bytes": 26428,
+      "materials": [
+        "opt_metallic",
+        "opt_matte"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_ribbon": {
+      "file": "elem_ribbon.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.046269696205854416,
+        -0.03957130387425423,
+        -0.015114611946046352
+      ],
+      "max": [
+        0.046269696205854416,
+        0.03957130387425423,
+        0.015114611946046352
+      ],
+      "dimensions": [
+        0.092539,
+        0.079143,
+        0.030229
+      ],
+      "triangles": 492,
+      "vertices": 494,
+      "bytes": 23320,
+      "materials": [
+        "opt_matte",
+        "opt_metallic"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_santa_miracle": {
+      "file": "elem_santa_miracle.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.047483813017606735,
+        -0.04757769778370857,
+        -0.010271603241562843
+      ],
+      "max": [
+        0.047483813017606735,
+        0.04757769778370857,
+        0.010271603241562843
+      ],
+      "dimensions": [
+        0.094968,
+        0.095155,
+        0.020543
+      ],
+      "triangles": 478,
+      "vertices": 502,
+      "bytes": 25688,
+      "materials": [
+        "opt_metallic",
+        "opt_emissive_warm",
+        "opt_emissive_fire",
+        "opt_matte"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ],
+        "opt_emissive_fire": [
+          1.0,
+          0.3,
+          0.08
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_snow": {
+      "file": "elem_snow.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.047970570623874664,
+        -0.047970570623874664,
+        -0.005798857193440199
+      ],
+      "max": [
+        0.047970570623874664,
+        0.047970570623874664,
+        0.005798857193440199
+      ],
+      "dimensions": [
+        0.095941,
+        0.095941,
+        0.011598
+      ],
+      "triangles": 744,
+      "vertices": 600,
+      "bytes": 30816,
+      "materials": [
+        "opt_snow",
+        "opt_emissive_cool",
+        "opt_metallic",
+        "opt_blend_frost"
+      ],
+      "emissive": {
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ],
+        "opt_emissive_cool": [
+          0.35,
+          0.92,
+          1.0
+        ],
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_snowfall": {
+      "file": "elem_snowfall.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.03777475282549858,
+        -0.03799935430288315,
+        -0.01489146426320076
+      ],
+      "max": [
+        0.03777475282549858,
+        0.03799935430288315,
+        0.01489146426320076
+      ],
+      "dimensions": [
+        0.07555,
+        0.075999,
+        0.029783
+      ],
+      "triangles": 462,
+      "vertices": 613,
+      "bytes": 27376,
+      "materials": [
+        "opt_matte",
+        "opt_emissive_cool"
+      ],
+      "emissive": {
+        "opt_emissive_cool": [
+          0.35,
+          0.92,
+          1.0
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_starlight": {
+      "file": "elem_starlight.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.04749946668744087,
+        -0.04749946668744087,
+        -0.017363693565130234
+      ],
+      "max": [
+        0.04749946668744087,
+        0.04749946668744087,
+        0.017363693565130234
+      ],
+      "dimensions": [
+        0.094999,
+        0.094999,
+        0.034727
+      ],
+      "triangles": 496,
+      "vertices": 426,
+      "bytes": 20860,
+      "materials": [
+        "opt_metallic",
+        "opt_emissive_warm"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_sugar": {
+      "file": "elem_sugar.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.03806751221418381,
+        -0.034459058195352554,
+        -0.03687864914536476
+      ],
+      "max": [
+        0.03806751221418381,
+        0.034459058195352554,
+        0.03687864914536476
+      ],
+      "dimensions": [
+        0.076135,
+        0.068918,
+        0.073757
+      ],
+      "triangles": 620,
+      "vertices": 977,
+      "bytes": 41408,
+      "materials": [
+        "opt_matte",
+        "opt_emissive_cool"
+      ],
+      "emissive": {
+        "opt_emissive_cool": [
+          0.35,
+          0.92,
+          1.0
+        ]
+      },
+      "radius": 0.048
+    },
+    "elem_wonderland": {
+      "file": "elem_wonderland.glb",
+      "role": "element",
+      "pivot": "center",
+      "min": [
+        -0.03524371609091759,
+        -0.04787427559494972,
+        -0.012214522808790207
+      ],
+      "max": [
+        0.03524371609091759,
+        0.04787427559494972,
+        0.012214522808790207
+      ],
+      "dimensions": [
+        0.070487,
+        0.095749,
+        0.024429
+      ],
+      "triangles": 452,
+      "vertices": 727,
+      "bytes": 33724,
+      "materials": [
+        "opt_matte",
+        "opt_metallic",
+        "opt_emissive_warm",
+        "opt_emissive_cool"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ],
+        "opt_emissive_cool": [
+          0.35,
+          0.92,
+          1.0
+        ]
+      },
+      "radius": 0.048
+    },
+    "prop_arctic_fox": {
+      "file": "prop_arctic_fox.glb",
+      "role": "creature",
+      "pivot": "bottom_center",
+      "min": [
+        -0.18667127192020416,
+        0.0,
+        -0.2900000065565109
+      ],
+      "max": [
+        0.18667127192020416,
+        0.4399999976158142,
+        0.28999999910593033
+      ],
+      "dimensions": [
+        0.373343,
+        0.44,
+        0.58
+      ],
+      "triangles": 2464,
+      "vertices": 1682,
+      "bytes": 85712,
+      "materials": [
+        "opt_snow",
+        "opt_matte"
+      ],
+      "emissive": {
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ]
+      },
+      "articulatedNodes": [
+        "body",
+        "head",
+        "leg_fl",
+        "leg_fr",
+        "leg_bl",
+        "leg_br",
+        "tail"
+      ]
+    },
+    "prop_candle": {
+      "file": "prop_candle.glb",
+      "role": "table",
+      "pivot": "bottom_center",
+      "min": [
+        -0.0773187130689621,
+        0.0,
+        -0.0773187130689621
+      ],
+      "max": [
+        0.0773187130689621,
+        0.18000000715255737,
+        0.0773187130689621
+      ],
+      "dimensions": [
+        0.154637,
+        0.18,
+        0.154637
+      ],
+      "triangles": 654,
+      "vertices": 695,
+      "bytes": 32612,
+      "materials": [
+        "opt_metallic",
+        "opt_matte",
+        "opt_emissive_warm"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      }
+    },
+    "prop_candy_cane": {
+      "file": "prop_candy_cane.glb",
+      "role": "table",
+      "pivot": "bottom_center",
+      "min": [
+        -0.10803581029176712,
+        0.0,
+        -0.10404244810342789
+      ],
+      "max": [
+        0.10803581029176712,
+        0.20000000298023224,
+        0.10404244810342789
+      ],
+      "dimensions": [
+        0.216072,
+        0.2,
+        0.208085
+      ],
+      "triangles": 836,
+      "vertices": 863,
+      "bytes": 39756,
+      "materials": [
+        "opt_blend_glass",
+        "opt_metallic",
+        "opt_matte"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      }
+    },
+    "prop_christmas_elf": {
+      "file": "prop_christmas_elf.glb",
+      "role": "creature",
+      "pivot": "bottom_center",
+      "min": [
+        -0.21057915687561035,
+        0.0,
+        -0.13751440308988094
+      ],
+      "max": [
+        0.21057915687561035,
+        0.5399999916553497,
+        0.13751439936459064
+      ],
+      "dimensions": [
+        0.421158,
+        0.54,
+        0.275029
+      ],
+      "triangles": 2828,
+      "vertices": 2382,
+      "bytes": 112016,
+      "materials": [
+        "opt_matte",
+        "opt_metallic",
+        "opt_emissive_warm"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      },
+      "articulatedNodes": [
+        "body",
+        "head",
+        "leg_l",
+        "leg_r",
+        "arm_l",
+        "arm_r"
+      ]
+    },
+    "prop_cocoa": {
+      "file": "prop_cocoa.glb",
+      "role": "table",
+      "pivot": "bottom_center",
+      "min": [
+        -0.06022828817367554,
+        0.0,
+        -0.046388331800699234
+      ],
+      "max": [
+        0.06022828817367554,
+        0.12999999523162842,
+        0.046388331800699234
+      ],
+      "dimensions": [
+        0.120457,
+        0.13,
+        0.092777
+      ],
+      "triangles": 982,
+      "vertices": 1053,
+      "bytes": 47380,
+      "materials": [
+        "opt_matte",
+        "opt_snow",
+        "opt_blend_steam"
+      ],
+      "emissive": {
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ]
+      }
+    },
+    "prop_fairy_lights": {
+      "file": "prop_fairy_lights.glb",
+      "role": "wall",
+      "pivot": "back_center",
+      "min": [
+        -1.100000023841858,
+        -0.15679104626178741,
+        0.0
+      ],
+      "max": [
+        1.100000023841858,
+        0.15679104626178741,
+        0.048301197588443756
+      ],
+      "dimensions": [
+        2.2,
+        0.313582,
+        0.048301
+      ],
+      "triangles": 896,
+      "vertices": 1112,
+      "bytes": 49156,
+      "materials": [
+        "opt_matte",
+        "opt_metallic",
+        "opt_emissive_bulbs"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_bulbs": [
+          0.42,
+          0.36,
+          0.28
+        ]
+      }
+    },
+    "prop_fireplace": {
+      "file": "prop_fireplace.glb",
+      "role": "landmark",
+      "pivot": "bottom_center",
+      "min": [
+        -0.5249999761581421,
+        0.0,
+        -0.20999999344348907
+      ],
+      "max": [
+        0.5249999761581421,
+        0.9800000190734863,
+        0.20999999344348907
+      ],
+      "dimensions": [
+        1.05,
+        0.98,
+        0.42
+      ],
+      "triangles": 6488,
+      "vertices": 11472,
+      "bytes": 456620,
+      "materials": [
+        "opt_fireplace_matte",
+        "opt_fireplace_metal",
+        "opt_emissive_fire",
+        "opt_emissive_warm"
+      ],
+      "emissive": {
+        "opt_fireplace_matte": [
+          0.018,
+          0.012,
+          0.008
+        ],
+        "opt_fireplace_metal": [
+          0.05,
+          0.03,
+          0.01
+        ],
+        "opt_emissive_fire": [
+          1.0,
+          0.3,
+          0.08
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      },
+      "dynamicFlameOrigin": [
+        0.0,
+        0.24,
+        0.04
+      ]
+    },
+    "prop_gift_box": {
+      "file": "prop_gift_box.glb",
+      "role": "table",
+      "pivot": "bottom_center",
+      "min": [
+        -0.11999999731779099,
+        0.0,
+        -0.11999999731779099
+      ],
+      "max": [
+        0.11999999731779099,
+        0.23499999940395355,
+        0.11999999731779099
+      ],
+      "dimensions": [
+        0.24,
+        0.235,
+        0.24
+      ],
+      "triangles": 1800,
+      "vertices": 2805,
+      "bytes": 114224,
+      "materials": [
+        "opt_matte",
+        "opt_metallic"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      }
+    },
+    "prop_gingerbread_house": {
+      "file": "prop_gingerbread_house.glb",
+      "role": "table",
+      "pivot": "bottom_center",
+      "min": [
+        -0.15000000596046448,
+        0.0,
+        -0.11999999731779099
+      ],
+      "max": [
+        0.15000000596046448,
+        0.2800000011920929,
+        0.11999999731779099
+      ],
+      "dimensions": [
+        0.3,
+        0.28,
+        0.24
+      ],
+      "triangles": 3696,
+      "vertices": 4758,
+      "bytes": 198212,
+      "materials": [
+        "opt_matte",
+        "opt_snow",
+        "opt_emissive_warm",
+        "opt_blend_chimney_steam"
+      ],
+      "emissive": {
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ],
+        "opt_blend_chimney_steam": [
+          0.53,
+          0.48,
+          0.42
+        ]
+      }
+    },
+    "prop_gingerbread_man": {
+      "file": "prop_gingerbread_man.glb",
+      "role": "creature",
+      "pivot": "bottom_center",
+      "min": [
+        -0.2007916122674942,
+        0.0,
+        -0.053498685359954834
+      ],
+      "max": [
+        0.2007916048169136,
+        0.4599999934434891,
+        0.053498685359954834
+      ],
+      "dimensions": [
+        0.401583,
+        0.46,
+        0.106997
+      ],
+      "triangles": 2388,
+      "vertices": 1422,
+      "bytes": 73868,
+      "materials": [
+        "opt_matte",
+        "opt_metallic"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      },
+      "articulatedNodes": [
+        "body",
+        "head",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r"
+      ]
+    },
+    "prop_glowing_tree": {
+      "file": "prop_glowing_tree.glb",
+      "role": "landmark",
+      "pivot": "bottom_center",
+      "min": [
+        -0.6800000071525574,
+        0.0,
+        -0.6800000071525574
+      ],
+      "max": [
+        0.6800000071525574,
+        2.049999952316284,
+        0.6800000071525574
+      ],
+      "dimensions": [
+        1.36,
+        2.05,
+        1.36
+      ],
+      "triangles": 4934,
+      "vertices": 4848,
+      "bytes": 208940,
+      "materials": [
+        "opt_foliage_matte",
+        "opt_snow",
+        "opt_metallic",
+        "opt_emissive_bulbs"
+      ],
+      "emissive": {
+        "opt_foliage_matte": [
+          0.025,
+          0.065,
+          0.032
+        ],
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ],
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_bulbs": [
+          0.42,
+          0.36,
+          0.28
+        ]
+      }
+    },
+    "prop_ice_window": {
+      "file": "prop_ice_window.glb",
+      "role": "wall",
+      "pivot": "back_center",
+      "min": [
+        -0.4099999964237213,
+        -0.5249999761581421,
+        0.0
+      ],
+      "max": [
+        0.4099999964237213,
+        0.5249999761581421,
+        0.05999999865889549
+      ],
+      "dimensions": [
+        0.82,
+        1.05,
+        0.06
+      ],
+      "triangles": 932,
+      "vertices": 1034,
+      "bytes": 47484,
+      "materials": [
+        "opt_matte",
+        "opt_metallic",
+        "opt_emissive_warm",
+        "opt_emissive_cool"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ],
+        "opt_emissive_cool": [
+          0.35,
+          0.92,
+          1.0
+        ]
+      }
+    },
+    "prop_mini_stocking": {
+      "file": "prop_mini_stocking.glb",
+      "role": "accessory",
+      "pivot": "top_center",
+      "min": [
+        -0.07000000029802322,
+        -0.2199999988079071,
+        -0.03999999910593033
+      ],
+      "max": [
+        0.07000000029802322,
+        0.0,
+        0.03999999910593033
+      ],
+      "dimensions": [
+        0.14,
+        0.22,
+        0.08
+      ],
+      "triangles": 1032,
+      "vertices": 678,
+      "bytes": 34380,
+      "materials": [
+        "opt_metallic",
+        "opt_snow",
+        "opt_matte"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ]
+      }
+    },
+    "prop_music_box": {
+      "file": "prop_music_box.glb",
+      "role": "table",
+      "pivot": "bottom_center",
+      "min": [
+        -0.09551339596509933,
+        0.0,
+        -0.08250000327825546
+      ],
+      "max": [
+        0.09551339596509933,
+        0.2199999988079071,
+        0.08250000327825546
+      ],
+      "dimensions": [
+        0.191027,
+        0.22,
+        0.165
+      ],
+      "triangles": 942,
+      "vertices": 1084,
+      "bytes": 48212,
+      "materials": [
+        "opt_matte",
+        "opt_metallic",
+        "opt_emissive_bulbs"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_bulbs": [
+          0.42,
+          0.36,
+          0.28
+        ]
+      }
+    },
+    "prop_penguin": {
+      "file": "prop_penguin.glb",
+      "role": "creature",
+      "pivot": "bottom_center",
+      "min": [
+        -0.219431072473526,
+        0.0,
+        -0.13336980529129505
+      ],
+      "max": [
+        0.219431072473526,
+        0.4599999934434891,
+        0.13336980435997248
+      ],
+      "dimensions": [
+        0.438862,
+        0.46,
+        0.26674
+      ],
+      "triangles": 2488,
+      "vertices": 1509,
+      "bytes": 77688,
+      "materials": [
+        "opt_matte",
+        "opt_snow"
+      ],
+      "emissive": {
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ]
+      },
+      "articulatedNodes": [
+        "body",
+        "head",
+        "wing_l",
+        "wing_r",
+        "foot_l",
+        "foot_r"
+      ]
+    },
+    "prop_reindeer": {
+      "file": "prop_reindeer.glb",
+      "role": "creature",
+      "pivot": "bottom_center",
+      "min": [
+        -0.20842105150222778,
+        0.0,
+        -0.3200000002980232
+      ],
+      "max": [
+        0.20842105150222778,
+        0.6800000071525574,
+        0.3199999928474426
+      ],
+      "dimensions": [
+        0.416842,
+        0.68,
+        0.64
+      ],
+      "triangles": 2908,
+      "vertices": 2090,
+      "bytes": 102404,
+      "materials": [
+        "opt_matte",
+        "opt_emissive_ruby"
+      ],
+      "emissive": {
+        "opt_emissive_ruby": [
+          1.0,
+          0.15,
+          0.14
+        ]
+      },
+      "articulatedNodes": [
+        "body",
+        "head",
+        "leg_fl",
+        "leg_fr",
+        "leg_bl",
+        "leg_br",
+        "tail"
+      ]
+    },
+    "prop_santa_hat": {
+      "file": "prop_santa_hat.glb",
+      "role": "accessory",
+      "pivot": "bottom_center",
+      "min": [
+        -0.11028684675693512,
+        0.0,
+        -0.11028684675693512
+      ],
+      "max": [
+        0.11028684675693512,
+        0.23999999463558197,
+        0.11028684675693512
+      ],
+      "dimensions": [
+        0.220574,
+        0.24,
+        0.220574
+      ],
+      "triangles": 1274,
+      "vertices": 785,
+      "bytes": 39536,
+      "materials": [
+        "opt_snow",
+        "opt_matte",
+        "opt_metallic"
+      ],
+      "emissive": {
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ],
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      }
+    },
+    "prop_santa_sleigh": {
+      "file": "prop_santa_sleigh.glb",
+      "role": "landmark",
+      "pivot": "bottom_center",
+      "min": [
+        -0.3400000035762787,
+        0.0,
+        -0.6000000238418579
+      ],
+      "max": [
+        0.3400000035762787,
+        0.7200000286102295,
+        0.6000000238418579
+      ],
+      "dimensions": [
+        0.68,
+        0.72,
+        1.2
+      ],
+      "triangles": 2384,
+      "vertices": 2582,
+      "bytes": 110844,
+      "materials": [
+        "opt_metallic",
+        "opt_matte",
+        "opt_emissive_warm"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      }
+    },
+    "prop_snow_globe": {
+      "file": "prop_snow_globe.glb",
+      "role": "table",
+      "pivot": "bottom_center",
+      "min": [
+        -0.08816038072109222,
+        0.0,
+        -0.08595000952482224
+      ],
+      "max": [
+        0.08816038072109222,
+        0.20999999344348907,
+        0.08595000952482224
+      ],
+      "dimensions": [
+        0.176321,
+        0.21,
+        0.1719
+      ],
+      "triangles": 996,
+      "vertices": 818,
+      "bytes": 40084,
+      "materials": [
+        "opt_matte",
+        "opt_metallic",
+        "opt_emissive_warm",
+        "opt_blend_glass"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      }
+    },
+    "prop_snowman": {
+      "file": "prop_snowman.glb",
+      "role": "creature",
+      "pivot": "bottom_center",
+      "min": [
+        -0.21381156891584396,
+        0.0,
+        -0.1481565274298191
+      ],
+      "max": [
+        0.21381157636642456,
+        0.5799999982118607,
+        0.1481565199792385
+      ],
+      "dimensions": [
+        0.427623,
+        0.58,
+        0.296313
+      ],
+      "triangles": 2072,
+      "vertices": 1623,
+      "bytes": 77952,
+      "materials": [
+        "opt_snow",
+        "opt_matte"
+      ],
+      "emissive": {
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ]
+      },
+      "articulatedNodes": [
+        "body",
+        "head",
+        "arm_l",
+        "arm_r"
+      ]
+    },
+    "prop_stockings": {
+      "file": "prop_stockings.glb",
+      "role": "wall",
+      "pivot": "back_center",
+      "min": [
+        -0.36000001430511475,
+        -0.17018359899520874,
+        0.0
+      ],
+      "max": [
+        0.36000001430511475,
+        0.17018359899520874,
+        0.13313505053520203
+      ],
+      "dimensions": [
+        0.72,
+        0.340367,
+        0.133135
+      ],
+      "triangles": 982,
+      "vertices": 1485,
+      "bytes": 61808,
+      "materials": [
+        "opt_matte",
+        "opt_metallic"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      }
+    },
+    "prop_wreath": {
+      "file": "prop_wreath.glb",
+      "role": "wall",
+      "pivot": "back_center",
+      "min": [
+        -0.28999999165534973,
+        -0.28999999165534973,
+        0.0
+      ],
+      "max": [
+        0.28999999165534973,
+        0.28999999165534973,
+        0.17394258081912994
+      ],
+      "dimensions": [
+        0.58,
+        0.58,
+        0.173943
+      ],
+      "triangles": 2028,
+      "vertices": 4072,
+      "bytes": 162352,
+      "materials": [
+        "opt_matte",
+        "opt_metallic",
+        "opt_emissive_warm"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      }
+    },
+    "prop_xmas_tree": {
+      "file": "prop_xmas_tree.glb",
+      "role": "landmark",
+      "pivot": "bottom_center",
+      "min": [
+        -0.5799999833106995,
+        0.0,
+        -0.5799999833106995
+      ],
+      "max": [
+        0.5799999833106995,
+        1.75,
+        0.5799999833106995
+      ],
+      "dimensions": [
+        1.16,
+        1.75,
+        1.16
+      ],
+      "triangles": 4004,
+      "vertices": 4037,
+      "bytes": 173140,
+      "materials": [
+        "opt_foliage_matte",
+        "opt_snow",
+        "opt_metallic"
+      ],
+      "emissive": {
+        "opt_foliage_matte": [
+          0.025,
+          0.065,
+          0.032
+        ],
+        "opt_snow": [
+          0.32,
+          0.38,
+          0.46
+        ],
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ]
+      }
+    },
+    "workbench_holly_ring": {
+      "file": "workbench_holly_ring.glb",
+      "role": "workbench",
+      "pivot": "center",
+      "min": [
+        -0.27000001072883606,
+        -0.017000000923871994,
+        -0.27000001072883606
+      ],
+      "max": [
+        0.27000001072883606,
+        0.017000000923871994,
+        0.27000001072883606
+      ],
+      "dimensions": [
+        0.54,
+        0.034,
+        0.54
+      ],
+      "triangles": 2504,
+      "vertices": 3036,
+      "bytes": 128048,
+      "materials": [
+        "opt_metallic",
+        "opt_emissive_warm",
+        "opt_matte"
+      ],
+      "emissive": {
+        "opt_metallic": [
+          0.14,
+          0.1,
+          0.04
+        ],
+        "opt_emissive_warm": [
+          1.0,
+          0.84,
+          0.3
+        ]
+      }
+    }
+  }
+}
