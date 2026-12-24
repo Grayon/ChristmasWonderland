@@ -661,6 +661,15 @@ internal class SceneResourceRegistry(private val scope: CoroutineScope, private 
         own(ShapeResource.createSphere(radius))
     }
 
+    fun boxShape(size: Vector3): ShapeResource =
+        shapes.getOrPut("box_${size.x}_${size.y}_${size.z}") { own(ShapeResource.createBox(size)) }
+
+    fun moveHandle(parent: Entity, name: String, label: String, hitSize: Vector3): Entity =
+        parent.child(name).also {
+            it.part("gold_bar", box, unlitOpaque("#EBD79A"), .14f, .009f, .010f)
+            attachInteractiveHitBox(it, boxShape(hitSize), label, "捏住拖动")
+        }
+
     fun boxShape(size: ModelSize, minWidth: Float = .16f): ShapeResource {
         val w = maxOf(minWidth, size.w)
         val h = maxOf(.16f, size.h)

@@ -156,6 +156,8 @@ class ChristmasSaveRepo(saveFile: File) {
             it.elementId in state.discoveredIds && it.surfaceId.isNotBlank() && it.cheerCount >= 0 &&
                 (catalog == null || catalog[it.elementId].spatialRole == SpatialRole.FLOOR_CREATURE) &&
                 it.homePosition.isFinite() && it.homePosition.y == it.floorY &&
+                it.patrolMinX.isFinite() && it.patrolMaxX.isFinite() &&
+                it.patrolMinZ.isFinite() && it.patrolMaxZ.isFinite() &&
                 it.homePosition.x in it.patrolMinX..it.patrolMaxX && it.homePosition.z in it.patrolMinZ..it.patrolMaxZ
         })
         for (attachment in state.attachments) {

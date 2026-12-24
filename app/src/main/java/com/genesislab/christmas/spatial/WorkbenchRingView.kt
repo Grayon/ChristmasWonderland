@@ -2,19 +2,20 @@ package com.genesislab.christmas.spatial
 
 import androidx.annotation.MainThread
 import com.genesislab.christmas.core.alchemy.ChristmasCatalog
-import com.genesislab.christmas.core.alchemy.ChristmasGameStore
 import com.genesislab.christmas.core.model.GameSnapshot
 import com.genesislab.christmas.core.model.OrbInstance
 import com.genesislab.christmas.core.model.Vec3
-import com.genesislab.christmas.core.model.isAccessoryElement
+import com.genesislab.christmas.core.xr.TwoHandOrbMath
 import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.Job
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 @MainThread
 internal class WorkbenchRingView(
@@ -23,27 +24,66 @@ internal class WorkbenchRingView(
     private val catalog: ChristmasCatalog,
     private val targets: MutableSet<Entity>,
 ) {
-    private val root = stage.child("workbench")
-    private val ring = root.child("holly_ring")
+    private val anchorRoot = stage.child("workbench")
+    var anchorPosition = Vector3(0f, .90f, -.64f)
+        private set
+    var anchorYawDeg = 0f
+        private set
+    private var c = 1f
+    private var s = 0f
+    private val handleOffset = Vector3(0f, -.012f, .245f)
+    private val handle = resources.moveHandle(anchorRoot, "workbench_move_handle", "拖动调整合成台位置",
+        Vector3(.26f, .055f, .065f))
+    val handleEntities = setOf(handle)
+
+    fun setAnchorPose(pos: Vector3, yawDeg: Float) {
+        if (!pos.isFinite() || !yawDeg.isFinite()) return
+        anchorPosition = pos
+        anchorYawDeg = yawDeg
+        val rad = yawDeg * TAU / 360f
+        c = cos(rad)
+        s = sin(rad)
+        anchorRoot.transform().apply {
+            setPosition(pos)
+            setEulerAngles(EulerAngles(0f, yawDeg, 0f))
+        }
+    }
+
+    fun moveAnchorBy(delta: Vector3, floorY: Float, ceilingY: Float) {
+        val p = anchorPosition + delta
+        val minY = floorY + .42f
+        setAnchorPose(Vector3(p.x.coerceIn(-8f, 8f), p.y.coerceIn(minY, maxOf(minY, ceilingY - .35f)),
+            p.z.coerceIn(-8f, 8f)), anchorYawDeg)
+    }
+
+    fun workbenchCenterWorld() = anchorPosition + Vector3(0f, .059f, 0f)
+    fun worldToLocal(p: Vector3) = worldDeltaToLocal(p - anchorPosition)
+    fun localToWorld(p: Vector3) = anchorPosition + Vector3(c * p.x + s * p.z, p.y, c * p.z - s * p.x)
+    fun worldDeltaToLocal(delta: Vector3) =
+        Vector3(c * delta.x - s * delta.z, delta.y, s * delta.x + c * delta.z)
+
+    private val ring = anchorRoot.child("holly_ring")
     private val ringTransform = ring.transform()
-    private val breath = trajectory(32) { Vector3(0f, 1.141f + .008f * it, -.98f) }
+    private val breath = trajectory(32) { Vector3(0f, .008f * it, 0f) }
     private val shake = trajectory(32) { Vector3((it - .5f) * .04f, 0f, 0f) }
     private val orbs = ArrayList<Orb>(8)
-    private val sparks = SparkPool(root.child("alchemy_sparks"), resources, 24, GOLD, ICE)
-    private val arc = root.child("magnetic_arc")
+    private val sparks = SparkPool(anchorRoot.child("alchemy_sparks"), resources, 24, GOLD, ICE)
+    private val arc = anchorRoot.child("magnetic_arc")
     private var arcVisible = false
     private val beads = Array(9) { i ->
         LightPoint(arc, "crystal_$i", resources.diamond, resources.unlitOpaque(if (i % 2 == 0) GOLD else ICE),
             fadeable = false)
     }
     private val ringLoad: Job
-    private var dragged: Orb? = null
+    private val draggedByPointer = LinkedHashMap<Long, Orb>()
     private var magnet: Orb? = null
     private var time = 0f
     private var lastRingPos: Vector3? = null
     private var lastRingRot: Quat? = null
 
     init {
+        setAnchorPose(anchorPosition, anchorYawDeg)
+        handle.transform().setPosition(handleOffset)
         val initPos = breath.at(.5f)
         val initRot = Poses.yaw(0f)
         lastRingPos = initPos
@@ -62,9 +102,11 @@ internal class WorkbenchRingView(
     @MainThread
     private inner class Orb(val state: OrbInstance) {
         val def = catalog[state.elementId]
-        val slot = ChristmasGameStore.orbPosition(state.slotIndex)
+        private val theta = (state.slotIndex % 4 * 2 + state.slotIndex / 4) * Math.PI / 4
+        val slot = Vec3(.19f * sin(theta).toFloat(), .059f, -.19f * cos(theta).toFloat())
+        var pointer: Long? = null
         val home = Vector3(slot.x, slot.y, slot.z)
-        val anchor = root.child("slot_${state.slotIndex}")
+        val anchor = anchorRoot.child("slot_${state.slotIndex}")
         val anchorTransform = anchor.transform()
         val hit = anchor.child("orb_${state.instanceId}_${state.elementId}")
         val hitTransform = hit.transform()
@@ -136,13 +178,13 @@ internal class WorkbenchRingView(
             lift = lerp(lift, if (selected) .045f else 0f, 1f - exp(-13f * dt))
             val phase = time * 2.3f + state.slotIndex * 1.7f
             val settle = if (returning == null) 1f else smooth(returnAge / .48f)
-            offset = if (this === dragged) 0f else (lift + .006f * sin(phase)) * settle
+            offset = if (pointer != null) 0f else (lift + .006f * sin(phase)) * settle
             val nextHitPos = Poses.lift(offset)
             if (nextHitPos !== lastHitPos) {
                 lastHitPos = nextHitPos
                 hitTransform.setPosition(nextHitPos)
             }
-            spinRate = lerp(spinRate, if (selected || this === dragged) 96f else cruiseRate, 1f - exp(-10f * dt))
+            spinRate = lerp(spinRate, if (selected || pointer != null) 96f else cruiseRate, 1f - exp(-10f * dt))
             angle = (angle + dt * spinRate) % 360f
             val nextRot = Poses.yaw(angle)
             if (nextRot !== lastVisualRot) {
@@ -154,7 +196,7 @@ internal class WorkbenchRingView(
                 val f = (1f - rejectAge / .36f).coerceAtLeast(0f)
                 visualTransform.setPosition(shake.at(.5f + .5f * f * sin(rejectAge * 65f)))
             }
-            val lit = selected || this === dragged || this === magnet
+            val lit = selected || pointer != null || this === magnet
             if (haloVisible != lit) {
                 haloVisible = lit
                 halo.enabled = lit
@@ -173,7 +215,8 @@ internal class WorkbenchRingView(
         for (i in orbs.lastIndex downTo 0) {
             val orb = orbs[i]
             if (orb.state in snapshot.orbs) continue
-            if (orb === dragged || orb === magnet) release()
+            orb.pointer?.let { release(it) }
+            if (orb === magnet) showArc(orb, null)
             targets.remove(orb.hit)
             orb.load.cancel()
             orb.anchor.destroy()
@@ -191,17 +234,31 @@ internal class WorkbenchRingView(
     }
 
     fun idOf(entity: Entity) = orbs.find { it.hit.id == entity.id }?.state?.instanceId
-    val dragging get() = dragged != null
-    val draggedId get() = dragged?.state?.instanceId
+    fun probe(probe: TargetProbe) {
+        val a = anchorPosition
+        for (i in orbs.indices) {
+            val orb = orbs[i]
+            if (orb.pointer != null) continue
+            val p = orb.position
+            probe.consider(orb.hit, a.x + c * p.x + s * p.z, a.y + p.y + orb.offset,
+                a.z + c * p.z - s * p.x, .14f)
+        }
+        if (!probe.gaze) {
+            val p = localToWorld(handleOffset)
+            probe.consider(handle, p.x, p.y, p.z, .22f)
+        }
+    }
 
-    val draggedElementId: String? get() = dragged?.state?.elementId
-    val draggedPosition: Vector3? get() = dragged?.position
-    val hasPartner get() = magnet != null
+    fun draggedId(pointerId: Long) = draggedByPointer[pointerId]?.state?.instanceId
+    fun draggedElementId(pointerId: Long) = draggedByPointer[pointerId]?.state?.elementId
+    fun draggedWorldPosition(pointerId: Long) = draggedByPointer[pointerId]?.let { localToWorld(it.position) }
+    fun pointerFor(id: Long) = orbs.find { it.state.instanceId == id }?.pointer
 
-    fun begin(id: Long): Boolean {
-        if (dragging) return false
+    fun begin(pointerId: Long, id: Long): Boolean {
         val orb = orbs.find { it.state.instanceId == id } ?: return false
-        dragged = orb
+        if (orb.pointer != null || pointerId in draggedByPointer) return false
+        draggedByPointer[pointerId] = orb
+        orb.pointer = pointerId
         orb.returning = null
         val at = orb.position
         orb.move(Vector3(at.x, at.y + orb.offset, at.z))
@@ -210,36 +267,55 @@ internal class WorkbenchRingView(
         return true
     }
 
-    fun drag(delta: Vector3) {
-        val orb = dragged ?: return
-        val p = orb.position
-        val next = if (isAccessoryElement(orb.state.elementId)) {
-            Vector3((p.x + delta.x).coerceIn(-3.2f, 3.2f), (p.y + delta.y).coerceIn(.10f, 2.55f),
-                (p.z + delta.z).coerceIn(-4.5f, -.45f))
-        } else {
-            Vector3((p.x + delta.x).coerceIn(-.62f, .62f), (p.y + delta.y).coerceIn(.84f, 1.66f),
-                (p.z + delta.z).coerceIn(-1.55f, -.50f))
-        }
-        orb.move(next)
-        updateMagnet()
+    fun autoFusePartner(pointerId: Long) = draggedByPointer[pointerId]?.let { updateMagnet(it) }
+
+    fun drag(pointerId: Long, delta: Vector3): Long? {
+        val orb = draggedByPointer[pointerId] ?: return null
+        val local = orb.position + worldDeltaToLocal(delta)
+        val p = localToWorld(local)
+        orb.move(if (p.x in -8f..8f && p.y in -1f..4f && p.z in -8f..8f) local else
+            worldToLocal(Vector3(p.x.coerceIn(-8f, 8f), p.y.coerceIn(-1f, 4f), p.z.coerceIn(-8f, 8f))))
+        return updateMagnet(orb)
     }
 
-    private fun updateMagnet() {
-        val from = dragged ?: return
-        val p = from.position
-        var best = .14f * .14f
+    private fun nearest(from: Orb, releasing: Boolean): Orb? {
         var target: Orb? = null
-        for (other in orbs) {
+        var best = Float.MAX_VALUE
+        for (i in orbs.indices) {
+            val other = orbs[i]
             if (other === from) continue
-            val dx = other.position.x - p.x
-            val dy = other.position.y + other.offset - p.y
-            val dz = other.position.z - p.z
-            val d2 = dx * dx + dy * dy + dz * dz
-            if (d2 < best) {
-                best = d2
+            val d = distance(from, other)
+            val held = other.pointer != null
+            val near = when {
+                !held -> d < .14f
+                releasing -> TwoHandOrbMath.shouldCombineOnRelease(d)
+                else -> TwoHandOrbMath.shouldLightArc(d)
+            }
+            if (!near || (target?.pointer != null && !held)) continue
+            if (d < best || (held && target?.pointer == null)) {
+                best = d
                 target = other
             }
         }
+        return target
+    }
+
+    private fun distance(a: Orb, b: Orb): Float {
+        val dx = b.position.x - a.position.x
+        val dy = b.position.y + b.offset - a.position.y
+        val dz = b.position.z - a.position.z
+        return sqrt(dx * dx + dy * dy + dz * dz)
+    }
+
+    private fun updateMagnet(from: Orb): Long? {
+        val target = nearest(from, releasing = false)
+        showArc(from, target)
+        return if (target?.pointer != null && TwoHandOrbMath.shouldAutoFuseHeldOrbs(distance(from, target)))
+            target.state.instanceId else null
+    }
+
+    private fun showArc(from: Orb, target: Orb?) {
+        val p = from.position
         magnet = target
         val showArc = target != null
         if (arcVisible != showArc) {
@@ -255,20 +331,19 @@ internal class WorkbenchRingView(
         }
     }
 
-    fun partnerId(): Long? {
-        updateMagnet()
-        return magnet?.state?.instanceId
+    fun partnerId(pointerId: Long) = draggedByPointer[pointerId]?.let {
+        nearest(it, releasing = true)?.state?.instanceId
     }
 
-    fun outsideRing(): Boolean {
-        val p = dragged?.position ?: return false
-        val y = p.y - 1.20f
-        val z = p.z + .98f
-        return p.x * p.x + y * y + z * z > .34f * .34f
+    fun outsideRing(pointerId: Long): Boolean {
+        val p = draggedByPointer[pointerId]?.position ?: return false
+        val y = p.y - .059f
+        return p.x * p.x + y * y + p.z * p.z > .34f * .34f
     }
 
-    fun release() {
-        val orb = dragged ?: return
+    fun release(pointerId: Long) {
+        val orb = draggedByPointer.remove(pointerId) ?: return
+        orb.pointer = null
         val p = orb.position
         val q = orb.home
         orb.returnAge = 0f
@@ -276,16 +351,12 @@ internal class WorkbenchRingView(
             val spring = 1f - exp(-6f * t) * cos(8f * t) * (1f - t)
             Vector3(lerp(p.x, q.x, spring), lerp(p.y, q.y, spring), lerp(p.z, q.z, spring))
         }
-        dragged = null
-        magnet = null
-        if (arcVisible) {
-            arcVisible = false
-            arc.enabled = false
-        }
+        showArc(orb, null)
+        draggedByPointer.values.firstOrNull()?.let { updateMagnet(it) }
     }
 
     fun discover(midpoint: Vec3, first: Boolean) {
-        sparks.emit(Vector3(midpoint.x, midpoint.y, midpoint.z), if (first) .21f else .14f, if (first) 24 else 14)
+        sparks.emit(Vector3(midpoint.x, .059f, midpoint.z + .98f), if (first) .21f else .14f, if (first) 24 else 14)
     }
 
     fun reject(first: Long, second: Long) {
@@ -317,12 +388,12 @@ internal class WorkbenchRingView(
     }
 
     fun clear() {
-        dragged = null
+        draggedByPointer.clear()
         magnet = null
         ringLoad.cancel()
         for (orb in orbs) orb.load.cancel()
         orbs.clear()
         targets.clear()
-        root.destroy()
+        anchorRoot.destroy()
     }
 }

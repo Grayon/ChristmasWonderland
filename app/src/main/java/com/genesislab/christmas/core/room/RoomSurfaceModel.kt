@@ -41,6 +41,88 @@ private fun RoomSurface.wallDistanceTo(target: Vec3): Float {
     return Vec3(dx, dy, delta.dot(basis.normal)).length()
 }
 
+// Project onto the oriented tabletop, including edges and corners on partially tracked tables.
+internal fun RoomSurface.tablePoint(p: Vec3): Vec3 {
+    val rad = Math.toRadians(yawDeg.toDouble()).toFloat()
+    val c = cos(rad)
+    val s = sin(rad)
+    val dx = p.x - center.x
+    val dz = p.z - center.z
+    val u = (dx * c - dz * s).coerceIn(-width * .5f, width * .5f)
+    val v = (dx * s + dz * c).coerceIn(-depth * .5f, depth * .5f)
+    return Vec3(center.x + u * c + v * s, center.y, center.z - u * s + v * c)
+}
+
+internal fun RoomSnapshot.floorHeight(): Float {
+    var height = 0f
+    var largest = 0f
+    for (i in surfaces.indices) {
+        val surface = surfaces[i]
+        if (surface.category != FLOOR) continue
+        val area = surface.width * surface.depth
+        if (area > largest) {
+            largest = area
+            height = surface.center.y
+        }
+    }
+    return height
+}
+
+internal fun RoomSnapshot.ceilingHeight(floor: Float): Float {
+    for (i in surfaces.indices) {
+        val surface = surfaces[i]
+        if (surface.category == CEILING && surface.center.y > floor + .2f) return surface.center.y
+    }
+    return floor + 2.65f
+}
+
+internal data class ResolvedDrop(val surfaceId: String, val position: Vec3, val yawDeg: Float)
+
+internal fun RoomSnapshot.resolveFreeDrop(
+    p: Vec3, role: SpatialRole, meshSampler: ((Float, Float, Float) -> Float?)?,
+): ResolvedDrop {
+    val floor = floorHeight()
+    var best: ResolvedDrop? = null
+    if (role == SpatialRole.WALL_DECOR) {
+        var nearest = .45f
+        for (i in surfaces.indices) {
+            val wall = surfaces[i]
+            if (wall.category != WALL && wall.category != WINDOW) continue
+            val distance = wall.wallDistanceTo(p)
+            if (distance > nearest) continue
+            nearest = distance
+            val basis = WallBasis(wall.normal.normalized())
+            val d = p - wall.center
+            val u = d.dot(basis.right).coerceIn(-wall.width / 2, wall.width / 2)
+            val v = d.dot(basis.up).coerceIn(-wall.depth / 2, wall.depth / 2)
+            val q = wall.center + basis.right * u + basis.up * v
+            val yaw = Math.toDegrees(kotlin.math.atan2(basis.normal.x, basis.normal.z).toDouble()).toFloat()
+            best = ResolvedDrop(wall.id, q + basis.normal * .015f, yaw)
+        }
+        return best ?: ResolvedDrop("wall_free", p, Float.NaN)
+    }
+    val tableProp = role == TABLE_PROP
+    if (tableProp) {
+        var nearest = Float.MAX_VALUE
+        for (i in surfaces.indices) {
+            val table = surfaces[i]
+            if (table.category != TABLE || p.y < table.center.y - .10f || table.horizontalDistanceTo(p) > .06f) continue
+            val q = table.tablePoint(p)
+            val distance = p.distanceTo(q)
+            if (distance < nearest) {
+                nearest = distance
+                best = ResolvedDrop(table.id, q, Float.NaN)
+            }
+        }
+        if (best != null) return best
+    }
+    // NaN is the RelocateProp sentinel for retaining the user's current rotation.
+    val y = meshSampler?.invoke(p.x, if (tableProp) p.y + .10f else floor + .25f, p.z)
+    return if (y != null && y.isFinite() && (!tableProp || y >= floor - .08f))
+        ResolvedDrop("room_mesh_free", p.copy(y = y), Float.NaN)
+    else ResolvedDrop("floor_free", p.copy(y = floor), Float.NaN)
+}
+
 private const val LIVING_MIN_X = -2.55f
 private const val LIVING_MAX_X = 2.75f
 private const val LIVING_FAR_Z = -3.65f
@@ -815,6 +897,10 @@ object RoomPlacementDirector {
         val moved = mutableListOf<PlacedRoomProp>()
         val roaming = mutableListOf<RoomCreatureState>()
         for (prop in props) {
+            if (prop.surfaceId == "room_mesh_free" || prop.surfaceId == "floor_free" || prop.surfaceId == "wall_free") {
+                moved += prop
+                continue
+            }
             // Retry overflow when a table appears, never just because a save was loaded.
             val overflow = newTable && prop.role == TABLE_PROP && after[prop.surfaceId]?.category == FLOOR
             val aim = if (overflow) null else target(prop.surfaceId, prop.position)
@@ -833,7 +919,13 @@ object RoomPlacementDirector {
                 },
             )
         }
+        val floor = if (previous == null) null else room.floorHeight()
         for (creature in creatures) {
+            if (creature.surfaceId == "floor_free") {
+                roaming += if (floor == null) creature else creature.copy(
+                    floorY = floor, homePosition = creature.homePosition.copy(y = floor))
+                continue
+            }
             val slot = findSlot(FLOOR_CREATURE, creature.elementId, room, moved, roaming,
                 target(creature.surfaceId, creature.homePosition))
             // A saved manual home may be closer to the bench or other objects than a spawn would be.

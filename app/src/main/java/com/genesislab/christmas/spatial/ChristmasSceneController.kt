@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.MainThread
 import com.genesislab.christmas.audio.ChristmasAudioEngine
@@ -23,12 +22,17 @@ import com.genesislab.christmas.core.model.SpatialRole
 import com.genesislab.christmas.core.model.SurfaceCategory
 import com.genesislab.christmas.core.model.Vec3
 import com.genesislab.christmas.core.model.isAccessoryElement
+import com.genesislab.christmas.core.room.ceilingHeight
+import com.genesislab.christmas.core.room.floorHeight
+import com.genesislab.christmas.core.room.tablePoint
+import com.genesislab.christmas.core.xr.*
 import com.genesislab.christmas.room.RoomSpatialManager
-import com.genesislab.christmas.room.requestSpatialDataPermissionIfNeeded
+import com.genesislab.christmas.room.requestSpatialPermissionsIfNeeded
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +42,62 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.atan2
+import kotlin.math.exp
+import kotlin.math.sqrt
+
+private fun Vector3.vec() = Vec3(x, y, z)
+private fun distanceSquared(a: Vector3, b: Vector3): Float {
+    val dx = a.x - b.x
+    val dy = a.y - b.y
+    val dz = a.z - b.z
+    return dx * dx + dy * dy + dz * dz
+}
+
+/** Reused for both nearest-hand queries and angular gaze selection. */
+internal class TargetProbe {
+    private var origin = Vector3.ZERO
+    private var direction: Vector3? = null
+    val gaze get() = direction != null
+    var entity: Entity? = null
+        private set
+    var x = 0f
+    var y = 0f
+    var z = 0f
+    var radius = 0f
+    var distance2 = 0f
+    private var best = 0f
+
+    fun reset(at: Vector3, ray: Vector3?) {
+        origin = at
+        direction = ray
+        entity = null
+        best = if (ray == null) Float.MAX_VALUE else .988f
+    }
+
+    fun consider(hit: Entity, px: Float, py: Float, pz: Float, reach: Float, visualRadius: Float = .075f) {
+        val dx = px - origin.x
+        val dy = py - origin.y
+        val dz = pz - origin.z
+        val d2 = dx * dx + dy * dy + dz * dz
+        val dir = direction
+        if (dir == null) {
+            if (d2 > reach * reach || d2 >= best) return
+            best = d2
+        } else {
+            if (d2 < .25f || d2 > 64f) return
+            val cosine = (dx * dir.x + dy * dir.y + dz * dir.z) / sqrt(d2)
+            if (cosine < best || (cosine == best && entity != null && d2 >= distance2)) return
+            best = cosine
+        }
+        entity = hit
+        distance2 = d2
+        radius = visualRadius
+        x = px
+        y = py
+        z = pz
+    }
+}
 
 @MainThread
 class ChristmasSceneController(private val context: Context) {
@@ -63,9 +123,45 @@ class ChristmasSceneController(private val context: Context) {
     private var paused = false
     private var muted = false
     private var bgm = true
-    private enum class DragKind { NONE, ORB, PROP, CREATURE }
-    private var dragKind = DragKind.NONE
-    private var ignoreTapsUntil = 0L
+    private enum class DragKind { ORB, PROP, CREATURE, WORKBENCH_HANDLE, DOCK_HANDLE }
+    private class ActiveDrag(
+        val id: Long, val target: Entity, val type: DragKind, val kind: InteractionKind, val hand: Long?,
+    ) {
+        var engaged = false
+        var lastPinch: Vector3? = null
+        var pullAccum = 0f
+        var reelActive = false
+        var reelTarget = Vector3.ZERO
+        var pending = Vector3.ZERO
+    }
+    private class Pinch(val id: Long) {
+        var closed = false
+        var last = Vector3.ZERO
+    }
+    private val left = Pinch(HAND_LEFT_POINTER_ID)
+    private val right = Pinch(HAND_RIGHT_POINTER_ID)
+    private val activeDrags = LinkedHashMap<Long, ActiveDrag>()
+    // Snapshot only when ownership changes. Fusion can synchronously remove two entries mid-frame.
+    private var frameDrags = emptyArray<ActiveDrag>()
+    private val trackingBridge = SpatialTrackingBridge()
+    private val fallbackEye = Vector3(0f, 1.22f, 0f)
+    private val eyePos get() = if (trackingBridge.hasHeadPose) trackingBridge.headPos else fallbackEye
+    private var permissionTimer = 0f
+    private val handleTargets = linkedSetOf<Entity>()
+    val handleTargetEntities: Set<Entity> = Collections.unmodifiableSet(handleTargets)
+    private var dockHandle: Entity? = null
+    private var dockHandlePos = Vector3.ZERO
+    private var dockHandleOffsetY = -0.170f
+    private var dockPos = Vector3.ZERO
+    private var dockYaw = 0f
+    private var dockPitch = -4f
+    private var userMovedWorkspace = false
+    private var workspaceAutoCalibrated = false
+    private val probe = TargetProbe()
+    private var gazeRing: Entity? = null
+    private var gazeLockedEntity: Entity? = null
+    private var ringPosition = Vector3.ZERO
+    private var ringYaw = Float.NaN
     private var lastEventId = 0L
     private var unsubscribe: (() -> Unit)? = null
     private var sceneScope: CoroutineScope? = null
@@ -76,8 +172,14 @@ class ChristmasSceneController(private val context: Context) {
     private var lightingRig: ChristmasLightingRig? = null
     private var atmosphere: RoomChristmasAtmosphere? = null
 
-    fun attachToView(content: SpatialViewContent, dockEntity: Entity?, finaleCaptionEntity: Entity?) {
+    fun attachToView(
+        content: SpatialViewContent,
+        dockEntity: Entity?,
+        finaleCaptionEntity: Entity?,
+        dockHalfHeightMeters: Float = 0.148f,
+    ) {
         if (disposed) return
+        dockHandleOffsetY = -(dockHalfHeightMeters.coerceIn(0.10f, 0.24f) + 0.022f)
         if (!attached) {
             content.addEntity(rootEntity)
             attached = true
@@ -91,12 +193,47 @@ class ChristmasSceneController(private val context: Context) {
         }
         dock = dockEntity
         caption = finaleCaptionEntity
-        dockEntity?.transform()?.apply {
-            setPosition(Vector3(-0.60f, 1.78f, -1.28f))
-            setEulerAngles(EulerAngles(-6f, 22f, 0f))
-        }
-        finaleCaptionEntity?.transform()?.setPosition(Vector3(0f, 1.72f, -1.70f))
+        applyWorkspace(defaultSeatedWorkspacePose())
         finaleCaptionEntity?.enabled = snapshot.atmosphere.showFinaleCaption
+    }
+
+    private fun applyWorkspace(pose: WorkspacePose) {
+        workbench?.setAnchorPose(pose.workbenchPos.spatial(), pose.workbenchYawDeg)
+        dockPos = pose.dockPos.spatial()
+        dockYaw = pose.dockYawDeg
+        dockPitch = pose.dockPitchDeg
+        syncDock()
+        caption?.transform()?.apply {
+            setPosition(pose.finalePos.spatial())
+            setEulerAngles(EulerAngles(0f, pose.finaleYawDeg, 0f))
+        }
+    }
+
+    private fun syncDock() {
+        val rotation = EulerAngles(dockPitch, dockYaw, 0f).toQuat()
+        dock?.transform()?.apply {
+            setPosition(dockPos)
+            setQuaternion(rotation)
+        }
+        dockHandlePos = dockPos + rotation.rotateVector(Vector3(0f, dockHandleOffsetY, 0f))
+        dockHandle?.transform()?.apply {
+            setPosition(dockHandlePos)
+            setQuaternion(rotation)
+        }
+    }
+
+    private fun autoCalibrateWorkspace() {
+        applyWorkspace(computeWorkspacePoseFromHead(eyePos.vec(), trackingBridge.headFwd.vec(),
+            snapshot.room.floorHeight()))
+        workspaceAutoCalibrated = true
+    }
+
+    fun recenterWorkspace() {
+        if (disposed) return
+        cancelAllDrags()
+        userMovedWorkspace = false
+        workspaceAutoCalibrated = false
+        if (trackingBridge.hasHeadPose) autoCalibrateWorkspace() else applyWorkspace(defaultSeatedWorkspacePose())
     }
 
     fun start(scope: CoroutineScope) {
@@ -109,11 +246,21 @@ class ChristmasSceneController(private val context: Context) {
             val catalog = ChristmasRuntime.catalog
             // Mounting the ring and the initial snapshot starts coalesced GLB loads immediately.
             workbench = WorkbenchRingView(rootEntity, registry, catalog, orbTargets).also { it.sync(snapshot) }
-            world = RoomWorldRenderer(rootEntity, registry, catalog, roomTargets)
-            creatures = FloorCreatureSystem(rootEntity, registry, catalog, roomTargets) { creatureId, pos, tossed ->
-                mainHandler.post {
-                    if (!disposed) ChristmasRuntime.dispatch(GameCommand.RelocateCreature(creatureId, pos, tossed))
-                }
+            handleTargets.addAll(checkNotNull(workbench).handleEntities)
+            if (dock != null) {
+                dockHandle = registry.moveHandle(rootEntity, "dock_move_handle", "拖动调整菜单位置",
+                    Vector3(.26f, .052f, .052f)).also { handleTargets.add(it) }
+                syncDock()
+            }
+            gazeRing = rootEntity.child("gaze_lock_ring").apply {
+                enabled = false
+                part("gold_outline", registry.torus(.60f, .009f), registry.unlitOpaque(GOLD))
+                    .transform().setEulerAngles(EulerAngles(90f, 0f, 0f))
+            }
+            trackingBridge.start(context)
+            world = RoomWorldRenderer(rootEntity, registry, catalog, roomTargets, roomSpatialManager::sampleSupportHeight)
+            creatures = FloorCreatureSystem(rootEntity, registry, catalog, roomTargets) { id, pos, tossed, freeDrop ->
+                if (!disposed) ChristmasRuntime.dispatch(GameCommand.RelocateCreature(id, pos, tossed, freeDrop))
             }
             atmosphere = RoomChristmasAtmosphere(rootEntity, registry)
             lightingRig = ChristmasLightingRig(rootEntity)
@@ -142,17 +289,17 @@ class ChristmasSceneController(private val context: Context) {
     }
 
     fun requestRoomPermissionIfNeeded(activity: Activity?) {
-        if (!disposed && requestSpatialDataPermissionIfNeeded(activity)) roomSpatialManager.refreshScan()
+        if (!disposed && requestSpatialPermissionsIfNeeded(activity)) roomSpatialManager.refreshScan()
     }
 
     fun refreshRoomScan() {
         if (!disposed) roomSpatialManager.refreshScan()
     }
 
-    private fun ownerOf(entity: Entity, orbsOnly: Boolean): Entity? {
+    private fun ownerOf(entity: Entity): Entity? {
         var current: Entity? = entity
         while (current != null && current !== rootEntity && current.valid) {
-            if (current in orbTargets || (!orbsOnly && current in roomTargets)) return current
+            if (current in orbTargets || current in roomTargets || current in handleTargets) return current
             current = current.getParent()
         }
         return null
@@ -160,21 +307,11 @@ class ChristmasSceneController(private val context: Context) {
 
     private val inputEnabled get() = !disposed && !paused && !snapshot.isDemoMode && sceneScope != null
 
-    // SDK gesture values can lose their target as the scene changes. Keep null handling
-    // module-local so the public input contract always receives a concrete Entity.
-    internal fun onEntityTapped(entity: Entity?) {
-        if (entity != null) onEntityTapped(entity)
-    }
-
-    internal fun onOrbDragStart(entity: Entity?) {
-        if (entity != null) onOrbDragStart(entity)
-    }
-
-    fun onEntityTapped(entity: Entity) {
-        if (!inputEnabled || SystemClock.uptimeMillis() < ignoreTapsUntil || dragKind != DragKind.NONE) return
-        val owner = ownerOf(entity, false) ?: return
+    fun onEntityTapped(entity: Entity, pickupPlayed: Boolean = false) {
+        if (!inputEnabled) return
+        val owner = ownerOf(entity) ?: return
         workbench?.idOf(owner)?.let {
-            if (snapshot.selectedOrbId == null) audioEngine.play(ChristmasCue.PICKUP)
+            if (!pickupPlayed && snapshot.selectedOrbId == null) audioEngine.play(ChristmasCue.PICKUP)
             ChristmasRuntime.dispatch(GameCommand.SelectOrb(it))
             return
         }
@@ -192,44 +329,182 @@ class ChristmasSceneController(private val context: Context) {
         return tossed
     }
 
-    fun onOrbDragStart(entity: Entity) {
-        if (!inputEnabled || dragKind != DragKind.NONE) return
-        val owner = ownerOf(entity, false) ?: return
-        dragKind = when {
-            workbench?.idOf(owner)?.let { workbench?.begin(it) } == true -> DragKind.ORB
-            world?.idOf(owner)?.let { world?.beginDrag(it, snapshot.room) } == true -> DragKind.PROP
-            creatures?.idOf(owner)?.let { creatures?.beginGrab(it) } == true -> DragKind.CREATURE
-            else -> return
-        }
-        audioEngine.play(if (dragKind == DragKind.CREATURE) ChristmasCue.CREATURE_CHEER else ChristmasCue.PICKUP)
+    private fun pinchPosition(id: Long?): Vector3? = when (id) {
+        left.id -> if (trackingBridge.hasLeftPinch) trackingBridge.leftPinchPos else null
+        right.id -> if (trackingBridge.hasRightPinch) trackingBridge.rightPinchPos else null
+        else -> null
     }
 
-    fun onOrbDragDelta(deltaMeters: Vector3) {
-        if (!inputEnabled || !deltaMeters.isFinite()) return
-        when (dragKind) {
-            DragKind.ORB -> workbench?.drag(deltaMeters)
-            DragKind.PROP -> world?.drag(deltaMeters, snapshot.room)
-            DragKind.CREATURE -> {
-                creatures?.dragCreature(deltaMeters)
+    private fun closestHand(device: Vector3): Long {
+        // SpatialPointerInfo has no handedness. Use nearest tracked pinch, falling back to
+        // the device's side of the head while the tracking provider is still starting.
+        var leftBusy = false
+        var rightBusy = false
+        for (other in frameDrags) {
+            if (other.id == left.id || other.id == right.id) continue
+            if (other.hand == left.id) leftBusy = true
+            if (other.hand == right.id) rightBusy = true
+        }
+        if (leftBusy && !rightBusy) return right.id
+        if (rightBusy && !leftBusy) return left.id
+        val l = pinchPosition(left.id)
+        val r = pinchPosition(right.id)
+        if (l == null && r == null) {
+            val f = trackingBridge.headFwd
+            val side = -(device.x - eyePos.x) * f.z + (device.z - eyePos.z) * f.x
+            return if (side < 0f) left.id else right.id
+        }
+        if (l == null) return right.id
+        if (r == null) return left.id
+        return if (distanceSquared(device, l) < distanceSquared(device, r)) left.id else right.id
+    }
+
+    fun onPointerDown(id: Long, entity: Entity, kind: InteractionKind, device: Vector3): Boolean {
+        if (!inputEnabled || id in activeDrags) return false
+        val target = ownerOf(entity) ?: return false
+        val type = when {
+            target in orbTargets -> DragKind.ORB
+            target === dockHandle -> DragKind.DOCK_HANDLE
+            target in handleTargets -> DragKind.WORKBENCH_HANDLE
+            world?.idOf(target) != null -> DragKind.PROP
+            creatures?.idOf(target) != null -> DragKind.CREATURE
+            else -> return false
+        }
+        val assist = id == left.id || id == right.id
+        val hand = when {
+            assist -> id
+            kind == InteractionKind.Pointer -> null
+            else -> closestHand(device)
+        }
+        for (other in frameDrags) {
+            val synthetic = other.id == left.id || other.id == right.id
+            val sameHand = hand != null && other.hand == hand
+            if (assist && sameHand) return false
+            if (!assist && synthetic && (sameHand || other.target === target)) {
+                onPointerUp(other.id, cancelled = true)
+            } else if (other.target === target) return false
+        }
+        val drag = ActiveDrag(id, target, type, kind, hand)
+        drag.lastPinch = pinchPosition(hand)
+        activeDrags[id] = drag
+        frameDrags = activeDrags.values.toTypedArray()
+        // Capture stationary orbs too, so either hand can initiate the fusion.
+        return if (assist || type == DragKind.ORB) engage(drag) else true
+    }
+
+    private fun engage(drag: ActiveDrag): Boolean {
+        if (drag.engaged) return true
+        val p = drag.id
+        val owner = drag.target
+        drag.engaged = when (drag.type) {
+            DragKind.ORB -> workbench?.idOf(owner)?.let { workbench?.begin(p, it) } == true
+            DragKind.PROP -> world?.idOf(owner)?.let { world?.beginDrag(p, it, snapshot.room) } == true
+            DragKind.CREATURE -> creatures?.idOf(owner)?.let { creatures?.beginGrab(p, it) } == true
+            else -> true
+        }
+        if (!drag.engaged) {
+            forget(p)
+            return false
+        }
+        if (drag.type == DragKind.ORB) {
+            workbench?.autoFusePartner(p)?.let {
+                combine(p, it)
+                return false
+            }
+        }
+        audioEngine.play(if (drag.type == DragKind.CREATURE) ChristmasCue.CREATURE_CHEER else ChristmasCue.PICKUP)
+        return drag.engaged
+    }
+
+    private fun position(drag: ActiveDrag): Vector3? = when (drag.type) {
+        DragKind.ORB -> workbench?.draggedWorldPosition(drag.id)
+        DragKind.PROP -> world?.draggedPosition(drag.id)
+        DragKind.CREATURE -> creatures?.draggedPosition(drag.id)
+        else -> null
+    }
+
+    fun onPointerMove(pointerId: Long, delta: Vector3, deviceDelta: Vector3) {
+        val drag = activeDrags[pointerId] ?: return
+        if (!inputEnabled || !delta.isFinite() || !deviceDelta.isFinite() || !engage(drag)) return
+        if (drag.type == DragKind.WORKBENCH_HANDLE || drag.type == DragKind.DOCK_HANDLE) {
+            userMovedWorkspace = true
+            drag.pending = drag.pending + delta
+            return
+        }
+        if (drag.reelActive) {
+            drag.lastPinch = pinchPosition(drag.hand)
+            return
+        }
+        if (drag.kind != InteractionKind.GazePinch && drag.kind != InteractionKind.RayBasedPinch)
+            return moveObject(drag, delta)
+        val eye = eyePos.vec()
+        val at = position(drag) ?: return
+        // Some system rays report a stationary device origin. Prefer the tracked pinch
+        // displacement when both samples are available in the stage frame.
+        val previous = drag.lastPinch
+        val pinch = pinchPosition(drag.hand)
+        drag.lastPinch = pinch
+        val handDelta = if (previous != null && pinch != null && distanceSquared(pinch, previous) in 1e-9f..1.44f)
+            pinch - previous else deviceDelta
+        val result = GazeForcePullMath.computeForcePullDelta(eye, at.vec(), delta.vec(), handDelta.vec(), drag.pullAccum)
+        drag.pullAccum = result.pullAccumulator
+        if (result.shouldEngageReelIn) {
+            drag.reelActive = true
+            drag.pullAccum = 0f
+            drag.reelTarget = GazeForcePullMath.computeReelTarget(eye, flatForward(trackingBridge.headFwd.vec()),
+                pinchPosition(drag.hand)?.vec()).spatial()
+        } else moveObject(drag, result.delta.spatial())
+    }
+
+    private fun moveObject(drag: ActiveDrag, delta: Vector3) {
+        when (drag.type) {
+            DragKind.ORB -> workbench?.drag(drag.id, delta)?.let { other ->
+                combine(drag.id, other)
                 return
             }
-            DragKind.NONE -> return
+            DragKind.PROP -> world?.drag(drag.id, delta, snapshot.room)
+            DragKind.CREATURE -> {
+                creatures?.dragCreature(drag.id, delta, drag.reelActive)
+                return
+            }
+            else -> return
         }
-        accessoryTarget(preview = true)
+        accessoryTarget(drag, preview = true)
+    }
+
+    private fun moveHandle(drag: ActiveDrag, factor: Float) {
+        val pending = drag.pending
+        if (pending === Vector3.ZERO) return
+        val finish = factor == 1f || distanceSquared(pending, Vector3.ZERO) < 1e-8f
+        val delta = if (finish) pending else Vector3(pending.x * factor, pending.y * factor, pending.z * factor)
+        drag.pending = if (finish) Vector3.ZERO else pending - delta
+        val floor = snapshot.room.floorHeight()
+        val ceiling = snapshot.room.ceilingHeight(floor)
+        if (drag.type == DragKind.WORKBENCH_HANDLE) {
+            workbench?.moveAnchorBy(delta, floor, ceiling)
+        } else {
+            val p = dockPos + delta
+            dockPos = Vector3(p.x.coerceIn(-8f, 8f), p.y.coerceIn(floor, ceiling), p.z.coerceIn(-8f, 8f))
+            val eye = eyePos
+            val facing = atan2(eye.x - dockPos.x, eye.z - dockPos.z) * 360f / TAU
+            dockYaw += angleDelta(dockYaw, facing) * factor
+            syncDock()
+        }
     }
 
     // Preview and release use the same distance test. Recheck on release since hosts can roam.
-    private fun accessoryTarget(preview: Boolean): GameCommand.AttachAccessory? {
+    private fun accessoryTarget(drag: ActiveDrag, preview: Boolean): GameCommand.AttachAccessory? {
         val renderer = world ?: return null
-        val orb = dragKind == DragKind.ORB
-        val id = if (orb) workbench?.draggedElementId else renderer.draggedElementId
-        val p = if (orb) workbench?.draggedPosition else renderer.draggedPosition
-        if (id == null || p == null || !isAccessoryElement(id) ||
-            (orb && (workbench?.outsideRing() != true || workbench?.hasPartner == true))) {
+        val orb = drag.type == DragKind.ORB
+        val pointer = drag.id
+        val id = if (orb) workbench?.draggedElementId(pointer) else renderer.draggedElementId(pointer)
+        if (id == null || !isAccessoryElement(id) ||
+            (orb && (workbench?.outsideRing(pointer) != true || workbench?.partnerId(pointer) != null))) {
             if (preview) renderer.setSnapHighlight(null)
             return null
         }
-        val source = if (orb) null else renderer.draggedPropId
+        val p = position(drag) ?: return null
+        val source = if (orb) null else renderer.draggedPropId(pointer)
         val creature = creatures?.findNearestAccessoryHost(p)
         val prop = renderer.findNearestAccessoryHost(p, source)
         val creatureDistance = creature?.distance ?: Float.MAX_VALUE
@@ -242,7 +517,7 @@ class ChristmasSceneController(private val context: Context) {
             var yaw = 0f
             for (table in snapshot.room.surfaces) {
                 if (table.category != SurfaceCategory.TABLE) continue
-                val q = table.tablePoint(p)
+                val q = table.tablePoint(position)
                 val distance = q.distanceTo(position)
                 if (distance <= best) {
                     best = distance
@@ -279,60 +554,72 @@ class ChristmasSceneController(private val context: Context) {
         return null
     }
 
-    fun onOrbDragEnd() {
-        if (!inputEnabled) return onOrbDragCancel()
-        when (dragKind) {
-            DragKind.NONE -> return
+    private fun forget(id: Long) {
+        if (activeDrags.remove(id) != null) frameDrags = activeDrags.values.toTypedArray()
+    }
+
+    private fun combine(pointer: Long, other: Long) {
+        val bench = workbench ?: return
+        val id = bench.draggedId(pointer) ?: return
+        val partner = bench.pointerFor(other)
+        bench.release(pointer)
+        forget(pointer)
+        if (partner != null) {
+            bench.release(partner)
+            forget(partner)
+        }
+        world?.setSnapHighlight(null)
+        ChristmasRuntime.dispatch(GameCommand.CombineOrbs(id, other, nextOpId()))
+    }
+
+    fun onPointerTap(pointerId: Long, entity: Entity) {
+        // A two-hand fusion may already have consumed this pointer.
+        if (pointerId !in activeDrags) return
+        val partner = workbench?.partnerId(pointerId)
+        if (partner != null && workbench?.pointerFor(partner) != null) {
+            combine(pointerId, partner)
+            return
+        }
+        onPointerUp(pointerId, cancelled = true)
+        onEntityTapped(entity, pickupPlayed = entity in orbTargets)
+    }
+
+    fun onPointerUp(pointerId: Long, cancelled: Boolean = false) {
+        val drag = activeDrags[pointerId] ?: return
+        forget(pointerId)
+        if (!drag.engaged) return
+        val cancel = cancelled || !inputEnabled
+        world?.setSnapHighlight(null)
+        when (drag.type) {
             DragKind.ORB -> {
-                val bench = workbench ?: return onOrbDragCancel()
-                val id = bench.draggedId ?: return onOrbDragCancel()
-                val other = bench.partnerId()
-                val elementId = bench.draggedElementId ?: return onOrbDragCancel()
-                val command = when {
-                    other != null -> GameCommand.CombineOrbs(id, other, nextOpId())
-                    !bench.outsideRing() -> null
-                    else -> accessoryTarget(preview = false) ?: if (
-                        ChristmasRuntime.catalog[elementId].spatialRole != SpatialRole.INGREDIENT
-                    ) GameCommand.DeployOrbToRoom(id) else null
-                }
-                // Dispatch is synchronous and may remove either input or replace a visual.
-                bench.release()
-                finishDrag()
+                val bench = workbench ?: return
+                val id = bench.draggedId(pointerId) ?: return
+                if (cancel) return bench.release(pointerId)
+                bench.partnerId(pointerId)?.let { return combine(pointerId, it) }
+                val element = bench.draggedElementId(pointerId)
+                val command = if (!bench.outsideRing(pointerId)) null else accessoryTarget(drag, false)
+                    ?: if (element != null && ChristmasRuntime.catalog[element].spatialRole != SpatialRole.INGREDIENT)
+                        GameCommand.DeployOrbToRoom(id) else null
+                bench.release(pointerId)
                 if (command != null) ChristmasRuntime.dispatch(command)
             }
             DragKind.PROP -> {
-                val attach = accessoryTarget(preview = false)
-                val drop = world?.endDrag()
-                finishDrag()
-                if (drop == null) return
-                val (propId, position) = drop
-                val before = snapshot
-                ChristmasRuntime.dispatch(attach ?: GameCommand.RelocateProp(propId, position))
-                // A valid drop may also resolve to the original slot and leave props equal.
-                if (snapshot.revision == before.revision || snapshot.props == before.props) world?.snapBack(propId)
+                val renderer = world ?: return
+                if (cancel) return renderer.cancelDrag(pointerId)
+                val attach = accessoryTarget(drag, false)
+                val (id, drop) = renderer.endDrag(pointerId, snapshot.room) ?: return
+                val before = snapshot.props
+                ChristmasRuntime.dispatch(attach ?: GameCommand.RelocateProp(id, drop.position, drop.surfaceId,
+                    drop.yawDeg, freePlacement = true))
+                if (snapshot.props == before) renderer.snapBack(id)
             }
-            DragKind.CREATURE -> {
-                creatures?.releaseCreature(cancelled = false)
-                finishDrag()
-            }
+            DragKind.CREATURE -> creatures?.releaseCreature(pointerId, cancel)
+            else -> if (!cancel) moveHandle(drag, 1f)
         }
     }
 
-    private fun finishDrag() {
-        world?.setSnapHighlight(null)
-        dragKind = DragKind.NONE
-        ignoreTapsUntil = SystemClock.uptimeMillis() + 90L
-    }
-
-    fun onOrbDragCancel() {
-        if (disposed) return
-        when (dragKind) {
-            DragKind.NONE -> return
-            DragKind.ORB -> workbench?.release()
-            DragKind.PROP -> world?.cancelDrag()
-            DragKind.CREATURE -> creatures?.releaseCreature(cancelled = true)
-        }
-        finishDrag()
+    fun cancelAllDrags() {
+        for (drag in frameDrags) onPointerUp(drag.id, cancelled = true)
     }
 
     private fun applySnapshot(next: GameSnapshot) {
@@ -341,7 +628,7 @@ class ChristmasSceneController(private val context: Context) {
         val changedSession = previous.isDemoMode != next.isDemoMode ||
             previous.orbs.firstOrNull()?.instanceId != next.orbs.firstOrNull()?.instanceId
         if (changedSession) {
-            onOrbDragCancel()
+            cancelAllDrags()
             workbench?.resetEffects()
             world?.resetEffects()
             creatures?.resetEffects()
@@ -376,11 +663,9 @@ class ChristmasSceneController(private val context: Context) {
         ) {
             creatures?.sync(next)
         }
-        when (dragKind) {
-            DragKind.ORB -> if (workbench?.dragging != true) finishDrag()
-            DragKind.PROP -> if (world?.dragging != true) finishDrag()
-            DragKind.CREATURE -> if (creatures?.dragging != true) finishDrag()
-            DragKind.NONE -> Unit
+        for (drag in frameDrags) {
+            if (drag.target !in orbTargets && drag.target !in roomTargets && drag.target !in handleTargets)
+                forget(drag.id)
         }
         if (initial ||
             surfacesChanged ||
@@ -438,7 +723,7 @@ class ChristmasSceneController(private val context: Context) {
                     prop.role == SpatialRole.FLOOR_LANDMARK -> ChristmasCue.PLACE_TREE
                     else -> ChristmasCue.PLACE_TABLE
                 })
-                if (event.fromWorkbench) world?.launch(prop.propId)
+                if (event.fromWorkbench) workbench?.let { world?.launch(prop.propId, it.workbenchCenterWorld()) }
             }
             is GameEvent.PropInteracted -> {
                 audioEngine.play(when (event.elementId) {
@@ -452,7 +737,7 @@ class ChristmasSceneController(private val context: Context) {
             }
             is GameEvent.CreatureSpawned -> {
                 audioEngine.play(ChristmasCue.CREATURE_CHEER)
-                creatures?.launch(event.creature.creatureId)
+                workbench?.let { creatures?.launch(event.creature.creatureId, it.workbenchCenterWorld()) }
             }
             is GameEvent.CreatureCheered -> {
                 audioEngine.play(ChristmasCue.CREATURE_CHEER)
@@ -498,8 +783,95 @@ class ChristmasSceneController(private val context: Context) {
         }
     }
 
+    private fun findTarget(at: Vector3, dir: Vector3?): Entity? {
+        probe.reset(at, dir)
+        workbench?.probe(probe)
+        world?.probe(probe)
+        creatures?.probe(probe)
+        if (dir == null) dockHandle?.let {
+            probe.consider(it, dockHandlePos.x, dockHandlePos.y, dockHandlePos.z, .22f)
+        }
+        return probe.entity
+    }
+
+    private fun updateGaze() {
+        val ring = gazeRing ?: return
+        val hit = if (inputEnabled && trackingBridge.hasEyeGaze)
+            findTarget(trackingBridge.eyeOrigin, trackingBridge.eyeDir) else null
+        val locked = if (hit != null && probe.distance2 > 1.05f * 1.05f) hit else null
+        if (gazeLockedEntity !== locked) {
+            ring.enabled = locked != null
+            if (locked != null) {
+                val radius = probe.radius.coerceIn(.075f, 1.25f)
+                ring.transform().setScaleVector(Poses.size(radius / .60f))
+            }
+            gazeLockedEntity = locked
+        }
+        if (locked == null) return
+        val yaw = atan2(trackingBridge.eyeOrigin.x - probe.x, trackingBridge.eyeOrigin.z - probe.z) * 360f / TAU
+        if (ringYaw.isNaN() || kotlin.math.abs(angleDelta(ringYaw, yaw)) >= 1f) {
+            ringYaw = yaw
+            ring.transform().setQuaternion(Poses.yaw(yaw))
+        }
+        if (ringPosition.x != probe.x || ringPosition.y != probe.y || ringPosition.z != probe.z) {
+            ringPosition = Vector3(probe.x, probe.y, probe.z)
+            ring.transform().setPosition(ringPosition)
+        }
+    }
+
+    private fun samplePinch(hand: Pinch, valid: Boolean, value: Float, pos: Vector3) {
+        if (!valid || value < .55f) {
+            if (hand.closed) onPointerUp(hand.id, cancelled = !valid)
+            hand.closed = false
+        } else if (!hand.closed && value >= .80f) {
+            hand.closed = true
+            hand.last = pos
+            for (drag in frameDrags) if (drag.hand == hand.id) return
+            val direct = findTarget(pos, null)
+            val target = direct ?: gazeLockedEntity ?: return
+            val kind = if (direct != null) InteractionKind.DirectPinch else InteractionKind.GazePinch
+            onPointerDown(hand.id, target, kind, pos)
+        } else if (hand.closed && hand.id in activeDrags) {
+            val delta = pos - hand.last
+            hand.last = pos
+            val d2 = distanceSquared(delta, Vector3.ZERO)
+            if (d2 > 0f && d2 <= 1.44f) onPointerMove(hand.id, delta, delta)
+        }
+    }
+
+    private fun tickInteraction(dt: Float) {
+        permissionTimer -= dt
+        if (permissionTimer <= 0f) {
+            permissionTimer = 2f
+            trackingBridge.refreshPermissions(context)
+            roomSpatialManager.refreshPermission()
+        }
+        trackingBridge.sample(rootEntity)
+        if (!workspaceAutoCalibrated && !userMovedWorkspace && trackingBridge.hasHeadPose) autoCalibrateWorkspace()
+        updateGaze()
+        if (!inputEnabled) return
+        samplePinch(left, trackingBridge.hasLeftPinch, trackingBridge.leftPinchValue, trackingBridge.leftPinchPos)
+        samplePinch(right, trackingBridge.hasRightPinch, trackingBridge.rightPinchValue, trackingBridge.rightPinchPos)
+        for (drag in frameDrags) {
+            if (drag.pending !== Vector3.ZERO) moveHandle(drag, 1f - exp(-24f * dt))
+            if (!drag.reelActive) continue
+            val p = position(drag) ?: continue
+            val to = drag.reelTarget
+            if (distanceSquared(p, to) <= .01f) {
+                drag.reelActive = false
+                continue
+            }
+            val f = 1f - exp(-10f * dt)
+            moveObject(drag, Vector3((to.x - p.x) * f, (to.y - p.y) * f, (to.z - p.z) * f))
+            // A floor/ceiling clamp must never leave a pointer stuck in reel mode.
+            val next = position(drag) ?: continue
+            if (distanceSquared(next, to) <= .01f || distanceSquared(next, p) < 1e-10f) drag.reelActive = false
+        }
+    }
+
     internal fun onFrame(dt: Float) {
         if (disposed || paused) return
+        tickInteraction(dt)
         workbench?.update(dt)
         world?.update(dt)
         creatures?.update(dt)
@@ -524,7 +896,10 @@ class ChristmasSceneController(private val context: Context) {
 
     fun onPause() {
         if (disposed || paused) return
-        onOrbDragCancel()
+        cancelAllDrags()
+        trackingBridge.stop()
+        left.closed = false
+        right.closed = false
         paused = true
         audioEngine.onPause()
         ChristmasRuntime.flushSaves(blocking = false)
@@ -532,6 +907,7 @@ class ChristmasSceneController(private val context: Context) {
 
     fun onResume() {
         if (disposed) return
+        trackingBridge.start(context)
         paused = false
         audioEngine.onResume()
         refreshRoomScan()
@@ -539,8 +915,14 @@ class ChristmasSceneController(private val context: Context) {
 
     fun dispose() {
         if (disposed) return
+        cancelAllDrags()
         disposed = true
-        dragKind = DragKind.NONE
+        trackingBridge.stop()
+        handleTargets.clear()
+        dockHandle = null
+        gazeLockedEntity = null
+        gazeRing = null
+        probe.reset(Vector3.ZERO, null)
         mainHandler.removeCallbacksAndMessages(null)
         cleanup { unsubscribe?.invoke() }
         unsubscribe = null
@@ -694,6 +1076,8 @@ class ChristmasSceneController(private val context: Context) {
     }
 
     private companion object {
+        const val HAND_LEFT_POINTER_ID = -101L
+        const val HAND_RIGHT_POINTER_ID = -102L
         private const val PREWARM_STARTUP_DELAY_MS = 400L
 
         // Prioritize only starter orbs + early core props; rare/late props load cleanly on demand.

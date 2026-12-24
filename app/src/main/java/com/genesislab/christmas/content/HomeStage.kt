@@ -39,16 +39,41 @@ import com.genesislab.christmas.core.model.GameEvent
 import com.genesislab.christmas.core.model.GameSnapshot
 import com.genesislab.christmas.core.model.SpatialRole
 import com.genesislab.christmas.spatial.ChristmasSceneController
+import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.panelSize
 import com.pico.spatial.ui.foundation.gesture.*
+import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.geometry.Offset3D
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import kotlin.math.sqrt
+
+private class PointerTrack(
+    val downPos3D: Offset3D,
+    var lastDevicePos3D: Offset3D,
+    val downTimeMs: Long,
+    val targetEntity: Entity,
+    val kind: InteractionKind,
+) {
+    var lastPos3D = downPos3D
+    var cumulativeDistMeters = 0f
+    var movedPastSlop = false
+    var seen = false
+    var initialDeviceDelta = Vector3.ZERO
+}
+
+private fun cappedDelta(x: Float, y: Float, z: Float): Vector3 {
+    val length = sqrt(x * x + y * y + z * z)
+    if (!length.isFinite()) return Vector3.ZERO
+    val scale = if (length > 1.2f) 1.2f / length else 1f
+    return Vector3(x * scale, y * scale, z * scale)
+}
 
 private class StageOwner {
     val bridgeToken = Any()
@@ -106,29 +131,87 @@ fun HomeStage() {
     val captionSize = panelSize(700.dp, 92.dp)
     SpatialView(
         modifier = Modifier.fillMaxSize()
-            .pointerInput(ctx, stage) {
-                detectSpatialTapGesture(ctx, targetedToEntity = TargetEntity.any { entity ->
-                    val ctrl = stage.controller
-                    ctrl != null && (entity in ctrl.orbTargetEntities || entity in ctrl.roomInteractiveEntities)
-                }) { value -> stage.controller?.onEntityTapped(value.targetEntity) }
-            }
             .pointerInput(ctx, stage, density, converter) {
+                val tracks = LinkedHashMap<Long, PointerTrack>()
+                fun delta(at: Offset3D, last: Offset3D) = cappedDelta(
+                    metres(at.x - last.x), -metres(at.y - last.y), metres(at.z - last.z))
+                fun finish(id: Long, track: PointerTrack, now: Long) {
+                    val ctrl = stage.controller ?: return
+                    if (!track.movedPastSlop && now - track.downTimeMs in 0L until 340L)
+                        ctrl.onPointerTap(id, track.targetEntity)
+                    else ctrl.onPointerUp(id, cancelled = false)
+                }
                 try {
-                    detectSpatialDragGesture(
-                        ctx,
-                        targetedToEntity = TargetEntity.any {
-                            val c = stage.controller
-                            c != null && (it in c.orbTargetEntities || it in c.roomInteractiveEntities)
-                        },
-                        onDragStart = { _, value -> stage.controller?.onOrbDragStart(value.targetEntity) },
-                        onDragEnd = { _ -> stage.controller?.onOrbDragEnd() },
-                        onDragCancel = { _ -> stage.controller?.onOrbDragCancel() },
-                    ) { value ->
-                        val d = value.dragAmount
-                        stage.controller?.onOrbDragDelta(Vector3(metres(d.x), -metres(d.y), metres(d.z)))
+                    detectSpatialPointerEvent(ctx, targetedToEntity = TargetEntity.any {
+                        val c = stage.controller
+                        c != null && (it in c.orbTargetEntities || it in c.roomInteractiveEntities ||
+                            it in c.handleTargetEntities)
+                    }) { batch ->
+                        val ctrl = stage.controller ?: return@detectSpatialPointerEvent false
+                        var consumed = tracks.isNotEmpty()
+                        for (track in tracks.values) track.seen = false
+                        val now = batch.maxOfOrNull { it.uptimeMillis } ?: android.os.SystemClock.uptimeMillis()
+                        for (info in batch) {
+                            val id = info.pointerId.value
+                            val pos = info.position3D
+                            val device = info.inputDevicePose.rawPosition
+                            val track = tracks[id]
+                            if (!info.pressed || info.isUpEvent()) {
+                                if (track != null) {
+                                    tracks.remove(id)
+                                    finish(id, track, info.uptimeMillis)
+                                }
+                                continue
+                            }
+                            if (track == null) {
+                                if (!info.isDownEvent()) continue
+                                val target = info.targetedEntity ?: continue
+                                val devicePos = if (device.x.isFinite() && device.y.isFinite() && device.z.isFinite()) {
+                                    Vector3(device.x, device.y, device.z)
+                                } else {
+                                    Vector3.ZERO
+                                }
+                                if (ctrl.onPointerDown(id, target, info.kind, devicePos)) {
+                                    tracks[id] = PointerTrack(pos, device, info.uptimeMillis, target, info.kind)
+                                        .also { it.seen = true }
+                                    consumed = true
+                                }
+                                continue
+                            }
+                            track.seen = true
+                            var movement = delta(pos, track.lastPos3D)
+                            var hand = cappedDelta(
+                                device.x - track.lastDevicePos3D.x,
+                                device.y - track.lastDevicePos3D.y,
+                                device.z - track.lastDevicePos3D.z,
+                            )
+                            track.lastPos3D = pos
+                            track.lastDevicePos3D = device
+                            if (!track.movedPastSlop) {
+                                track.cumulativeDistMeters += maxOf(
+                                    sqrt(movement.x * movement.x + movement.y * movement.y + movement.z * movement.z),
+                                    sqrt(hand.x * hand.x + hand.y * hand.y + hand.z * hand.z))
+                                track.initialDeviceDelta = track.initialDeviceDelta + hand
+                                if (track.cumulativeDistMeters < .008f) continue
+                                track.movedPastSlop = true
+                                movement = delta(pos, track.downPos3D)
+                                val initial = track.initialDeviceDelta
+                                hand = cappedDelta(initial.x, initial.y, initial.z)
+                            }
+                            ctrl.onPointerMove(id, movement, hand)
+                        }
+                        val iterator = tracks.entries.iterator()
+                        while (iterator.hasNext()) {
+                            val (id, track) = iterator.next()
+                            if (!track.seen) {
+                                iterator.remove()
+                                finish(id, track, now)
+                            }
+                        }
+                        consumed
                     }
                 } finally {
-                    stage.controller?.onOrbDragCancel()
+                    stage.controller?.cancelAllDrags()
                 }
             },
         attachments = {
@@ -148,7 +231,8 @@ fun HomeStage() {
             if (!stage.closed && stage.controller == null) {
                 val ctrl = ChristmasSceneController(ctx)
                 stage.controller = ctrl
-                ctrl.attachToView(content, panels.entity("christmas_dock"), panels.entity("christmas_finale_caption"))
+                val dockHalfHeightMeters = converter.dpToLength(368.dp, LengthUnit.Meters) * 0.5f
+                ctrl.attachToView(content, panels.entity("christmas_dock"), panels.entity("christmas_finale_caption"), dockHalfHeightMeters)
                 ctrl.start(scope)
                 ChristmasUiBridge.attachController(stage.bridgeToken, ctrl)
                 ctrl.requestRoomPermissionIfNeeded(ctx.findActivity())
@@ -304,15 +388,14 @@ private fun ChristmasDock(openCodex: () -> Unit, openRoom: () -> Unit) {
 private fun DockHeader(snapshot: GameSnapshot, collapsed: Boolean, onToggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("✦ 圣诞炼金合成台", style = PicoTheme.typography.titleSmall, color = ChristmasPalette.Gold, maxLines = 1)
+        Text("✦ 圣诞合成台", style = PicoTheme.typography.titleSmall, color = ChristmasPalette.Gold, maxLines = 1)
         ChristmasPill("Lv.${snapshot.level.index + 1}", ChristmasPalette.Gold)
         ChristmasPill("${snapshot.discoveredIds.size}/${ChristmasRuntime.catalog.elements.size}", ChristmasPalette.Mint)
-        if (snapshot.attachments.isNotEmpty()) {
-            ChristmasPill("已饰 ${snapshot.attachments.size}", ChristmasPalette.Gold)
-        }
         ChristmasPill(compactRoomBadge(snapshot.room), if (snapshot.room.isLive) ChristmasPalette.Ice else ChristmasPalette.Gold)
         Spacer(Modifier.weight(1f))
-        ChristmasActionButton(if (collapsed) "展开" else "收起", Modifier.width(50.dp),
+        ChristmasActionButton("回正", Modifier.width(44.dp), height = 26.dp, horizontalPadding = 3.dp,
+            onClick = ChristmasUiBridge::recenterWorkspace)
+        ChristmasActionButton(if (collapsed) "展开" else "收起", Modifier.width(46.dp),
             highlighted = collapsed, height = 26.dp, horizontalPadding = 4.dp, onClick = onToggle)
     }
 }

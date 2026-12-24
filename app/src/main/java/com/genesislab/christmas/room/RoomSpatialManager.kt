@@ -61,16 +61,28 @@ fun hasSpatialDataPermission(context: Context): Boolean = runCatching {
     context.checkSelfPermission(PERMISSION_SPATIAL_DATA) == PackageManager.PERMISSION_GRANTED
 }.getOrDefault(false)
 
+internal const val HAND_PERMISSION = "com.picovr.permission.HAND_TRACKING"
+internal const val EYE_PERMISSION = "com.picovr.permission.EYE_TRACKING"
 private val requested = WeakHashMap<Activity, Unit>()
 
 /** At most one prompt per Activity, including across Stage re-entry or recomposition. */
 @MainThread
 fun requestSpatialDataPermissionIfNeeded(activity: Activity?, requestCode: Int = 6301): Boolean {
+    return requestMissing(activity, requestCode, arrayOf(PERMISSION_SPATIAL_DATA))
+}
+
+@MainThread
+fun requestSpatialPermissionsIfNeeded(activity: Activity?, requestCode: Int = 6301): Boolean =
+    requestMissing(activity, requestCode, arrayOf(PERMISSION_SPATIAL_DATA, HAND_PERMISSION, EYE_PERMISSION))
+
+@MainThread
+private fun requestMissing(activity: Activity?, requestCode: Int, permissions: Array<String>): Boolean {
     if (activity == null) return false
-    if (hasSpatialDataPermission(activity)) return true
     runCatching {
+        val missing = permissions.filter { activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) return true
         if (!activity.isFinishing && !activity.isDestroyed && requested.put(activity, Unit) == null) {
-            activity.requestPermissions(arrayOf(PERMISSION_SPATIAL_DATA), requestCode)
+            activity.requestPermissions(missing.toTypedArray(), requestCode)
         }
     }.onFailure { Log.w(TAG, "Spatial permission unavailable, using fallback", it) }
     return false
@@ -78,6 +90,9 @@ fun requestSpatialDataPermissionIfNeeded(activity: Activity?, requestCode: Int =
 
 /** One per Stage. All snapshot callbacks and scene mutations happen on Main. */
 class RoomSpatialManager {
+    fun sampleSupportHeight(x: Float, maxY: Float, z: Float): Float? =
+        session?.renderer?.supportIndex?.sampleSupportHeight(x, maxY, z)
+
     private var session: Session? = null
     private var revision = 0L
     private var showScan = false
@@ -96,6 +111,13 @@ class RoomSpatialManager {
         } else {
             current.awaitPermission()
         }
+    }
+
+    /** Called at low frequency by the Stage ECS, including hosts that do not resume after a prompt. */
+    @MainThread
+    fun refreshPermission() {
+        val current = session ?: return
+        if (current.granted != hasSpatialDataPermission(current.context)) refreshScan()
     }
 
     /** May also be called from the host's permission result or resume callback. */
@@ -187,17 +209,7 @@ class RoomSpatialManager {
         fun awaitPermission() {
             val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
                 .filterIsInstance<Activity>().firstOrNull()
-            requestSpatialDataPermissionIfNeeded(activity)
-            // A Spatial host may supply an application context and handle the prompt
-            // elsewhere. Pick up that grant without requiring a Stage restart.
-            scope.launch {
-                var interval = 350L
-                while (!granted) {
-                    delay(interval)
-                    if (!granted && hasSpatialDataPermission(context)) scan()
-                    interval = (interval + 250L).coerceAtMost(5_000L)
-                }
-            }
+            requestSpatialPermissionsIfNeeded(activity)
         }
 
         fun scan() {

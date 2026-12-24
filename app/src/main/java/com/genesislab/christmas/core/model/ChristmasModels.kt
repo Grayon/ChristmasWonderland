@@ -216,12 +216,14 @@ sealed interface GameCommand {
         val newPosition: Vec3,
         val surfaceId: String = "",
         val yawDeg: Float = Float.NaN,
+        val freePlacement: Boolean = false,
     ) : GameCommand {
         val targetPosition: Vec3 get() = newPosition
     }
     data class RotateProp(val propId: Long, val deltaYawDeg: Float = 45f) : GameCommand
     data class RelocateCreature(
         val creatureId: Long, val targetPosition: Vec3, val tossed: Boolean = false,
+        val freeDrop: Boolean = false,
     ) : GameCommand
     data class AttachAccessory(
         val accessoryElementId: String,

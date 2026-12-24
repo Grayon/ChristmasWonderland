@@ -3,7 +3,10 @@ package com.genesislab.christmas.room
 import android.util.Log
 import androidx.annotation.MainThread
 import com.genesislab.christmas.core.model.SurfaceCategory
+import com.genesislab.christmas.core.model.Vec3
+import com.genesislab.christmas.core.room.RoomMeshSurfaceIndex
 import com.genesislab.christmas.core.room.RoomSurfaceModel
+import com.genesislab.christmas.core.room.buildUpwardTriangles
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.ModelEntity
@@ -21,8 +24,6 @@ import com.pico.spatial.core.math.Transform
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.sense.mesh.MeshAnchor
 import java.util.UUID
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -33,9 +34,46 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Owns only the room mesh children and the optional fallback outline, never the Stage root. */
 class SpatialMeshFrostRenderer(val root: Entity) {
+    internal val supportIndex = RoomMeshSurfaceIndex()
+
+    @MainThread
+    private fun updateSupport(anchor: MeshAnchor, pose: Transform) {
+        val id = anchor.anchorUUID.toString()
+        runCatching {
+            val rotation = pose.rotation.toQuat()
+            val scale = pose.scale
+            var minX = Float.POSITIVE_INFINITY
+            var minY = Float.POSITIVE_INFINITY
+            var minZ = Float.POSITIVE_INFINITY
+            var maxX = Float.NEGATIVE_INFINITY
+            var maxY = Float.NEGATIVE_INFINITY
+            var maxZ = Float.NEGATIVE_INFINITY
+            val vertices = anchor.vertices.map { v ->
+                val scaled = Vector3(v.x * scale.x, v.y * scale.y, v.z * scale.z)
+                val p = root.convertPositionFrom(pose.position + rotation.rotateVector(scaled), null)
+                if (p.isFinite()) {
+                    minX = minOf(minX, p.x)
+                    minY = minOf(minY, p.y)
+                    minZ = minOf(minZ, p.z)
+                    maxX = maxOf(maxX, p.x)
+                    maxY = maxOf(maxY, p.y)
+                    maxZ = maxOf(maxZ, p.z)
+                }
+                Vec3(p.x, p.y, p.z)
+            }
+            supportIndex.upsertMesh(id, buildUpwardTriangles(vertices, anchor.indices),
+                minX, maxX, minZ, maxZ, minY, maxY)
+        }.onFailure {
+            supportIndex.removeMesh(id)
+            Log.w("ChristmasRoom", "Cannot index mesh $id", it)
+        }
+    }
+
     private data class GeometrySignature(
         val vertexCount: Int,
         val indexCount: Int,
@@ -86,6 +124,7 @@ class SpatialMeshFrostRenderer(val root: Entity) {
         if (disposed) return
         val id = anchor.anchorUUID
         val record = describeAnchor(anchor)
+        updateSupport(anchor, record.transform)
         val previous = knownAnchors.put(id, record)
         if (previous == null) countChanged()
 
@@ -279,6 +318,7 @@ class SpatialMeshFrostRenderer(val root: Entity) {
 
     @MainThread
     fun removeAnchor(id: UUID) {
+        supportIndex.removeMesh(id.toString())
         val removed = knownAnchors.remove(id) != null
         failedMeshes.remove(id)
         destroyInstalled(id)
@@ -390,6 +430,7 @@ class SpatialMeshFrostRenderer(val root: Entity) {
         scope.cancel()
         streamJob = null
         loading = null
+        supportIndex.clear()
         knownAnchors.clear()
         installedSignatures.clear()
         staleMeshes.clear()

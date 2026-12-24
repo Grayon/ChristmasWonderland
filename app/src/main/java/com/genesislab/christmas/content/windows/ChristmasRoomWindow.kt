@@ -114,8 +114,11 @@ private fun RoomSensing(snapshot: GameSnapshot) {
             Metric("摆件 ${snapshot.props.size}")
             Metric("生灵 ${snapshot.creatures.size}")
         }
-        ChristmasActionButton("刷新空间扫描", Modifier.fillMaxWidth(),
-            onClick = ChristmasUiBridge::requestRefreshRoomScan)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ChristmasActionButton("刷新空间扫描", Modifier.weight(2f),
+                onClick = ChristmasUiBridge::requestRefreshRoomScan)
+            ChristmasActionButton("回正", Modifier.weight(1f), onClick = ChristmasUiBridge::recenterWorkspace)
+        }
     }
 }
 

@@ -68,7 +68,7 @@ internal class FloorCreatureSystem(
     private val resources: SceneResourceRegistry,
     private val catalog: ChristmasCatalog,
     private val targets: MutableSet<Entity>,
-    private val onCreatureLanded: (creatureId: Long, position: Vec3, tossed: Boolean) -> Unit = { _, _, _ -> },
+    private val onCreatureLanded: (creatureId: Long, position: Vec3, tossed: Boolean, freeDrop: Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     private val root = stage.child("floor_creatures")
     private val actors = ArrayList<Actor>()
@@ -84,27 +84,34 @@ internal class FloorCreatureSystem(
     private enum class Behavior { ROAM, PAUSE_CURIOUS, PLAYFUL_EMOTE, CHEER, HELD, THROWN }
 
     private val landingHandler = Handler(Looper.getMainLooper())
-    private var heldActor: Actor? = null
+    private val heldActors = LinkedHashMap<Long, Actor>()
+    private val airX = Axis(-8f, 8f, true)
+    private val airZ = Axis(-8f, 8f, false)
     private var tossCursor = 0
     private var frameIndex = 0
-    val dragging: Boolean get() = heldActor != null
+    fun probe(probe: TargetProbe) {
+        for (i in actors.indices) {
+            val a = actors[i]
+            if (a.eligible) probe.consider(a.hit, a.x, a.baseY + a.height * .5f, a.z, .22f, a.height * .58f)
+        }
+    }
 
-    fun beginGrab(creatureId: Long): Boolean {
-        if (dragging) return false
+    fun beginGrab(pointerId: Long, creatureId: Long): Boolean {
         val actor = actors.find { it.state.creatureId == creatureId } ?: return false
-        heldActor = actor
+        if (pointerId in heldActors || heldActors.containsValue(actor)) return false
+        heldActors[pointerId] = actor
         actor.grab()
         return true
     }
 
-    fun dragCreature(delta: Vector3) {
-        heldActor?.drag(delta)
+    fun draggedPosition(pointerId: Long) = heldActors[pointerId]?.let { Vector3(it.x, it.baseY, it.z) }
+
+    fun dragCreature(pointerId: Long, delta: Vector3, reeling: Boolean = false) {
+        heldActors[pointerId]?.drag(delta, reeling)
     }
 
-    fun releaseCreature(cancelled: Boolean = false) {
-        val actor = heldActor ?: return
-        heldActor = null
-        actor.release(cancelled)
+    fun releaseCreature(pointerId: Long, cancelled: Boolean = false) {
+        heldActors.remove(pointerId)?.release(cancelled)
     }
 
     fun tossPlayfulCreature(): Boolean {
@@ -132,9 +139,9 @@ internal class FloorCreatureSystem(
         var closest: Actor? = null
         var distance = maxDistance
         for (actor in actors) {
-            if (!actor.eligible) continue
+            if (!actor.eligible && !heldActors.containsValue(actor)) continue
             val dx = worldPos.x - actor.x
-            val dy = worldPos.y - actor.state.floorY - actor.height * .72f
+            val dy = worldPos.y - actor.baseY - actor.height * .72f
             val dz = worldPos.z - actor.z
             // Controller-ray drags mostly preserve the accessory's starting depth.
             if (abs(dz) > 1.55f) continue
@@ -146,7 +153,7 @@ internal class FloorCreatureSystem(
             }
         }
         val a = closest ?: return null
-        return CreatureSnapTarget(a.state.creatureId, Vector3(a.x, a.state.floorY + .014f, a.z),
+        return CreatureSnapTarget(a.state.creatureId, Vector3(a.x, a.baseY + .014f, a.z),
             (a.height * .55f).coerceIn(.26f, .42f), distance)
     }
 
@@ -242,8 +249,8 @@ internal class FloorCreatureSystem(
 
     fun idOf(entity: Entity) = actors.find { it.hit.id == entity.id }?.state?.creatureId
 
-    fun launch(id: Long) {
-        actors.find { it.state.creatureId == id }?.arrive(Vector3(0f, 1.23f, -.98f), .70f, .44f)
+    fun launch(id: Long, origin: Vector3 = Vector3(0f, 1.23f, -.98f)) {
+        actors.find { it.state.creatureId == id }?.arrive(origin, .70f, .44f)
     }
 
     fun cheer(id: Long) {
@@ -557,6 +564,7 @@ internal class FloorCreatureSystem(
         val eligible get() = !airborne && arriving == null
         private var holdX = x
         private var holdY = state.floorY
+        val baseY get() = if (airborne) holdY else state.floorY
         private var holdZ = z
         private var throwVx = 0f
         private var throwVy = 0f
@@ -576,7 +584,7 @@ internal class FloorCreatureSystem(
         private var landedTossed = false
         // Construct the immutable store payload off the frame stack, once per landing.
         private val reportLanding = Runnable {
-            onCreatureLanded(state.creatureId, Vec3(landedX, landedY, landedZ), landedTossed)
+            onCreatureLanded(state.creatureId, Vec3(landedX, landedY, landedZ), landedTossed, true)
         }
 
         init {
@@ -671,7 +679,7 @@ internal class FloorCreatureSystem(
         }
 
         fun dispose() {
-            if (heldActor === this) heldActor = null
+            heldActors.values.remove(this)
             landingHandler.removeCallbacks(reportLanding)
             load.cancel()
             for (item in mountedAccessories) item.dispose()
@@ -741,8 +749,6 @@ internal class FloorCreatureSystem(
             }
             if (old.floorY != next.floorY) floor = Vector3(0f, next.floorY, 0f)
             if (airborne) {
-                holdX = x.coerceIn(rangeX.min, rangeX.max)
-                holdZ = z.coerceIn(rangeZ.min, rangeZ.max)
                 holdY = next.floorY + (holdY - old.floorY)
                 base.setPosition(floor)
                 applyAirPosition()
@@ -750,8 +756,9 @@ internal class FloorCreatureSystem(
             }
             if (!planeChanged && abs(x - next.homePosition.x) <= .15f && abs(z - next.homePosition.z) <= .15f) return
             val from = if (arriving != null) current else Vector3(x, old.floorY, z)
-            val dx = if (planeChanged) x - old.homePosition.x else 0f
-            val dz = if (planeChanged) z - old.homePosition.z else 0f
+            val retainOffset = planeChanged && next.surfaceId != "floor_free"
+            val dx = if (retainOffset) x - old.homePosition.x else 0f
+            val dz = if (retainOffset) z - old.homePosition.z else 0f
             x = (next.homePosition.x + dx).coerceIn(rangeX.min, rangeX.max)
             z = (next.homePosition.z + dz).coerceIn(rangeZ.min, rangeZ.max)
             nextTurn = 0f
@@ -795,12 +802,12 @@ internal class FloorCreatureSystem(
         private fun applyAirPosition() {
             x = holdX
             z = holdZ
-            val sx = rangeX.sample(x)
+            val sx = airX.sample(x)
             if (sx !== lastAlongX) {
                 lastAlongX = sx
                 alongX.setPosition(sx)
             }
-            val sz = rangeZ.sample(z)
+            val sz = airZ.sample(z)
             if (sz !== lastAlongZ) {
                 lastAlongZ = sz
                 alongZ.setPosition(sz)
@@ -852,22 +859,28 @@ internal class FloorCreatureSystem(
         }
 
         fun grab() {
+            landingHandler.removeCallbacks(reportLanding)
             liftOff(.14f)
             behavior = Behavior.HELD
             lastDragUptimeMs = SystemClock.uptimeMillis()
             stars.emit(Vector3(x, holdY, z), .14f, 8)
         }
 
-        fun drag(delta: Vector3) {
+        fun drag(delta: Vector3, reeling: Boolean) {
             val now = SystemClock.uptimeMillis()
             val dtSec = (now - lastDragUptimeMs).coerceIn(8L, 80L) / 1000f
             lastDragUptimeMs = now
-            val nextX = (holdX + delta.x).coerceIn(rangeX.min, rangeX.max)
+            val nextX = (holdX + delta.x).coerceIn(airX.min, airX.max)
             val nextY = (holdY + delta.y).coerceIn(state.floorY + .08f, state.floorY + 2f)
-            val nextZ = (holdZ + delta.z).coerceIn(rangeZ.min, rangeZ.max)
+            val nextZ = (holdZ + delta.z).coerceIn(airZ.min, airZ.max)
             throwVx = lerp(throwVx, (nextX - holdX) / dtSec, .40f)
             throwVy = lerp(throwVy, (nextY - holdY) / dtSec, .40f)
             throwVz = lerp(throwVz, (nextZ - holdZ) / dtSec, .40f)
+            if (reeling) {
+                throwVx = 0f
+                throwVy = 0f
+                throwVz = 0f
+            }
             val speed = throwSpeed()
             if (speed > 6.5f) {
                 val limit = 6.5f / speed
@@ -884,8 +897,17 @@ internal class FloorCreatureSystem(
         private fun throwSpeed() = sqrt(throwVx * throwVx + throwVy * throwVy + throwVz * throwVz)
 
         fun release(cancelled: Boolean) {
+            if (cancelled) {
+                resetMotion()
+                enter(Behavior.PAUSE_CURIOUS)
+                val from = Vector3(x, holdY, z)
+                x = state.homePosition.x
+                z = state.homePosition.z
+                arrive(from, .25f, 0f)
+                return
+            }
             val fresh = SystemClock.uptimeMillis() - lastDragUptimeMs <= 180L
-            if (!cancelled && fresh && throwSpeed() >= .45f) {
+            if (fresh && throwSpeed() >= .45f) {
                 throwVy = maxOf(throwVy, 1.4f)
                 launchThrow(true)
             } else {
@@ -941,7 +963,7 @@ internal class FloorCreatureSystem(
         }
 
         private fun burst(altitude: Float) {
-            bursts[burstCursor].emit(floor, rangeX.sample(x), rangeZ.sample(z), altitude)
+            bursts[burstCursor].emit(floor, airX.sample(x), airZ.sample(z), altitude)
             burstCursor = (burstCursor + 1) % bursts.size
         }
 
@@ -954,12 +976,12 @@ internal class FloorCreatureSystem(
             holdX += throwVx * dt
             holdY += throwVy * dt
             holdZ += throwVz * dt
-            if (holdX < rangeX.min || holdX > rangeX.max) {
-                holdX = holdX.coerceIn(rangeX.min, rangeX.max)
+            if (holdX < airX.min || holdX > airX.max) {
+                holdX = holdX.coerceIn(airX.min, airX.max)
                 throwVx *= -.55f
             }
-            if (holdZ < rangeZ.min || holdZ > rangeZ.max) {
-                holdZ = holdZ.coerceIn(rangeZ.min, rangeZ.max)
+            if (holdZ < airZ.min || holdZ > airZ.max) {
+                holdZ = holdZ.coerceIn(airZ.min, airZ.max)
                 throwVz *= -.55f
             }
             if (holdY >= state.floorY + 2.15f) {
@@ -979,7 +1001,7 @@ internal class FloorCreatureSystem(
                 }
             }
             if (holdY <= state.floorY) {
-                footsteps.emit(floor, rangeX, rangeZ, x, z)
+                footsteps.emit(floor, airX, airZ, x, z)
                 if (abs(throwVy) > .9f && bounceCount < 2) {
                     throwVy = abs(throwVy) * .42f
                     throwVx *= .62f

@@ -7,10 +7,12 @@ import com.genesislab.christmas.core.model.AttachedAccessory
 import com.genesislab.christmas.core.model.ElementDef
 import com.genesislab.christmas.core.model.PlacedRoomProp
 import com.genesislab.christmas.core.model.RoomSnapshot
-import com.genesislab.christmas.core.model.RoomSurface
 import com.genesislab.christmas.core.model.SpatialRole
-import com.genesislab.christmas.core.model.SurfaceCategory
 import com.genesislab.christmas.core.model.Vec3
+import com.genesislab.christmas.core.room.ResolvedDrop
+import com.genesislab.christmas.core.room.ceilingHeight
+import com.genesislab.christmas.core.room.floorHeight
+import com.genesislab.christmas.core.room.resolveFreeDrop
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
@@ -26,17 +28,9 @@ internal data class PropSnapTarget(
     val propId: Long, val elementId: String, val highlightPosition: Vector3, val radius: Float, val distance: Float,
 )
 
-// Project onto the oriented tabletop, including edges and corners on partially tracked tables.
-internal fun RoomSurface.tablePoint(p: Vector3): Vec3 {
-    val rad = yawDeg * TAU / 360f
-    val c = cos(rad)
-    val s = sin(rad)
-    val dx = p.x - center.x
-    val dz = p.z - center.z
-    val u = (dx * c - dz * s).coerceIn(-width * .5f, width * .5f)
-    val v = (dx * s + dz * c).coerceIn(-depth * .5f, depth * .5f)
-    return Vec3(center.x + u * c + v * s, center.y, center.z - u * s + v * c)
-}
+internal fun resolveDropSurface(
+    p: Vector3, role: SpatialRole, room: RoomSnapshot, meshSampler: ((Float, Float, Float) -> Float?)?,
+): ResolvedDrop = room.resolveFreeDrop(Vec3(p.x, p.y, p.z), role, meshSampler)
 
 @MainThread
 internal class RoomWorldRenderer(
@@ -44,17 +38,29 @@ internal class RoomWorldRenderer(
     private val resources: SceneResourceRegistry,
     private val catalog: ChristmasCatalog,
     private val targets: MutableSet<Entity>,
+    private val meshSampler: ((Float, Float, Float) -> Float?)? = null,
 ) {
     private val root = stage.child("room_decor")
     private val props = ArrayList<Prop>()
     private var snowCapActive = false
     private val sparks = SparkPool(root.child("room_sparks"), resources, 42, GOLD, ICE, GOLD, RUBY, MINT, AMBER, CREAM)
     private var time = 0f
-    private var draggedProp: Prop? = null
-    val dragging: Boolean get() = draggedProp != null
-    val draggedPropId: Long? get() = draggedProp?.data?.propId
-    val draggedElementId: String? get() = draggedProp?.data?.elementId
-    val draggedPosition: Vector3? get() = draggedProp?.location
+    private val draggedProps = LinkedHashMap<Long, Prop>()
+    private var lastRoom: RoomSnapshot? = null
+    private var moveOrder = 0L
+    fun draggedPropId(pointerId: Long) = draggedProps[pointerId]?.data?.propId
+    fun draggedElementId(pointerId: Long) = draggedProps[pointerId]?.data?.elementId
+    fun draggedPosition(pointerId: Long) = draggedProps[pointerId]?.location
+
+    fun probe(probe: TargetProbe) {
+        for (i in props.indices) {
+            val prop = props[i]
+            if (prop.pointer != null) continue
+            val p = prop.location
+            val dy = if (prop.size.pivot == Pivot.BOTTOM_CENTER) prop.size.h * prop.scale * .5f else 0f
+            probe.consider(prop.hit, p.x, p.y + dy, p.z, .22f, prop.size.span * prop.scale * .56f)
+        }
+    }
 
     private val reticle = root.child("drop_reticle").apply { enabled = false }
     private val reticlePose = reticle.transform()
@@ -100,12 +106,13 @@ internal class RoomWorldRenderer(
         snapPose.setScaleVector(Poses.size(snapScale * (1f + .045f * sin(time * 6f))))
     }
 
-    fun beginDrag(propId: Long, room: RoomSnapshot): Boolean {
-        if (dragging) return false
+    fun beginDrag(pointerId: Long, propId: Long, room: RoomSnapshot): Boolean {
         val prop = props.find { it.data.propId == propId } ?: return false
+        if (prop.pointer != null || pointerId in draggedProps) return false
         prop.path = null
         prop.inFlight = false
-        draggedProp = prop
+        draggedProps[pointerId] = prop
+        prop.pointer = pointerId
         if (!reticleVisible) {
             reticleVisible = true
             reticle.enabled = true
@@ -114,87 +121,53 @@ internal class RoomWorldRenderer(
         return true
     }
 
-    private fun floorY(room: RoomSnapshot): Float {
-        var y = 0f
-        var largest = 0f
-        for (i in room.surfaces.indices) {
-            val surface = room.surfaces[i]
-            if (surface.category != SurfaceCategory.FLOOR) continue
-            val area = surface.width * surface.depth
-            if (area > largest) {
-                largest = area
-                y = surface.center.y
-            }
-        }
-        return y
-    }
-
-    fun drag(delta: Vector3, room: RoomSnapshot) {
-        val prop = draggedProp ?: return
-        val floor = floorY(room)
-        val ceiling = room.surfaces.firstOrNull {
-            it.category == SurfaceCategory.CEILING && it.center.y > floor + .2f
-        }?.center?.y ?: (floor + 2.65f)
+    fun drag(pointerId: Long, delta: Vector3, room: RoomSnapshot) {
+        val prop = draggedProps[pointerId] ?: return
+        val floor = room.floorHeight()
+        val ceiling = room.ceilingHeight(floor)
         val p = prop.location
-        prop.location = Vector3((p.x + delta.x).coerceIn(-3.2f, 3.2f),
-            (p.y + delta.y).coerceIn(floor, ceiling - .2f), (p.z + delta.z).coerceIn(-4.6f, -.6f))
+        prop.location = Vector3((p.x + delta.x).coerceIn(-8f, 8f),
+            (p.y + delta.y).coerceIn(floor, ceiling - .15f), (p.z + delta.z).coerceIn(-8f, 8f))
         prop.base.setPosition(prop.location)
-        preview(prop, room, floor)
+        preview(prop, room)
     }
 
-    private fun preview(prop: Prop, room: RoomSnapshot, floor: Float = floorY(room)) {
-        val p = prop.location
+    private fun preview(prop: Prop, room: RoomSnapshot) {
+        lastRoom = room
+        prop.order = ++moveOrder
+        val drop = resolveDropSurface(prop.location, prop.data.role, room, meshSampler)
+        val p = drop.position
         val scale = (prop.size.w * prop.scale / .36f).coerceAtLeast(.55f)
         reticlePose.setScaleVector(Vector3(scale, scale, scale))
         if (prop.data.role == SpatialRole.WALL_DECOR) {
-            reticlePose.setEulerAngles(EulerAngles(90f, prop.yaw, 0f))
-            reticlePose.setPosition(Vector3(p.x, p.y, p.z - .03f))
-            return
+            val yaw = if (drop.yawDeg.isFinite()) drop.yawDeg else prop.yaw
+            reticlePose.setEulerAngles(EulerAngles(90f, yaw, 0f))
+            reticlePose.setPosition(p.spatial())
+        } else {
+            reticlePose.setQuaternion(Poses.yaw(0f))
+            reticlePose.setPosition(Vector3(p.x, p.y + .014f, p.z))
         }
-        var y = floor
-        if (prop.data.role == SpatialRole.TABLE_PROP) {
-            var best = .22f * .22f
-            var bestCenter = Float.MAX_VALUE
-            for (surface in room.surfaces) {
-                if (surface.category != SurfaceCategory.TABLE || p.y < surface.center.y - .25f) continue
-                val q = surface.tablePoint(p)
-                val dx = p.x - q.x
-                val dz = p.z - q.z
-                val d2 = dx * dx + dz * dz
-                val center = surface.center
-                val cx = p.x - center.x
-                val cy = p.y - center.y
-                val cz = p.z - center.z
-                val centerD2 = cx * cx + cy * cy + cz * cz
-                if (d2 < best || (d2 == best && centerD2 < bestCenter)) {
-                    best = d2
-                    bestCenter = centerD2
-                    y = center.y
-                }
-            }
-        }
-        reticlePose.setQuaternion(Poses.yaw(0f))
-        reticlePose.setPosition(Vector3(p.x, y + .014f, p.z))
     }
 
-    private fun stopDrag() {
-        draggedProp = null
-        if (reticleVisible) {
+    private fun stopDrag(pointerId: Long): Prop? {
+        val prop = draggedProps.remove(pointerId) ?: return null
+        prop.pointer = null
+        val latest = draggedProps.values.maxByOrNull { it.order }
+        if (latest != null) lastRoom?.let { preview(latest, it) }
+        else {
             reticleVisible = false
             reticle.enabled = false
         }
+        return prop
     }
 
-    fun endDrag(): Pair<Long, Vec3>? {
-        val prop = draggedProp ?: return null
-        stopDrag()
-        val p = prop.location
-        return prop.data.propId to Vec3(p.x, p.y, p.z)
+    fun endDrag(pointerId: Long, room: RoomSnapshot): Pair<Long, ResolvedDrop>? {
+        val prop = stopDrag(pointerId) ?: return null
+        return prop.data.propId to resolveDropSurface(prop.location, prop.data.role, room, meshSampler)
     }
 
-    fun cancelDrag() {
-        val prop = draggedProp ?: return
-        stopDrag()
+    fun cancelDrag(pointerId: Long) {
+        val prop = stopDrag(pointerId) ?: return
         prop.animate(prop.location, prop.scale, .35f, 0f)
     }
 
@@ -610,11 +583,14 @@ internal class RoomWorldRenderer(
         // Keep the stored surface anchor unchanged. The visual and its hit box move together.
         private fun displayPosition(): Vector3 {
             val p = data.position
-            return if (snowCapActive && data.role == SpatialRole.TABLE_PROP) Vector3(p.x, p.y + .055f, p.z)
-                else p.spatial()
+            val onTable = data.role == SpatialRole.TABLE_PROP && data.surfaceId != "floor_free" &&
+                data.surfaceId != "room_mesh_free"
+            return if (snowCapActive && onTable) Vector3(p.x, p.y + .055f, p.z) else p.spatial()
         }
 
         private val displayScale get() = if (data.role == SpatialRole.TABLE_PROP) data.scale * 1.18f else data.scale
+        var pointer: Long? = null
+        var order = 0L
         var location = displayPosition()
         var yaw = data.yawDeg
         var startYaw = yaw
@@ -722,7 +698,7 @@ internal class RoomWorldRenderer(
         }
 
         fun dispose() {
-            if (this === draggedProp) stopDrag()
+            pointer?.let { stopDrag(it) }
             unload()
             targets.remove(hit)
             hit.destroy()
@@ -740,7 +716,7 @@ internal class RoomWorldRenderer(
                 base.setScaleVector(Vector3(scale, scale, scale))
                 triggerPropInteraction(next.propId, next.elementId)
             }
-            if (this === draggedProp) return
+            if (pointer != null) return
             if (capChanged && next.role == SpatialRole.TABLE_PROP) {
                 animate(location, scale, .45f, 0f)
             } else if (old.surfaceId != next.surfaceId || old.position != next.position ||
@@ -763,12 +739,12 @@ internal class RoomWorldRenderer(
             base.setScaleVector(Vector3(scale, scale, scale))
         }
 
-        fun launch() {
+        fun launch(origin: Vector3) {
             // An upgrade stays rooted at the existing tree, even when the event originated on the ring.
-            if (upgraded || this === draggedProp) return
+            if (upgraded || pointer != null) return
             inFlight = true
             val height = if (data.role == SpatialRole.FLOOR_LANDMARK) .55f else .36f
-            animate(Vector3(0f, 1.24f, -.98f), .18f, .75f, height)
+            animate(origin, .18f, .75f, height)
             val arc = checkNotNull(path)
             for (i in 1..12) {
                 val t = i / 13f
@@ -800,7 +776,7 @@ internal class RoomWorldRenderer(
         }
 
         fun tick(dt: Float) {
-            if (this !== draggedProp) move(dt)
+            if (pointer == null) move(dt)
             val id = data.elementId
             effect?.tick(dt, 1f - celebrating)
             val active = celebrating < 1f
@@ -854,8 +830,8 @@ internal class RoomWorldRenderer(
 
     fun idOf(entity: Entity) = props.find { it.hit.id == entity.id }?.data?.propId
 
-    fun launch(propId: Long) {
-        props.find { it.data.propId == propId }?.launch()
+    fun launch(propId: Long, origin: Vector3 = Vector3(0f, 1.24f, -.98f)) {
+        props.find { it.data.propId == propId }?.launch(origin)
     }
 
     fun triggerPropInteraction(propId: Long, elementId: String) {

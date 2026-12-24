@@ -101,6 +101,10 @@ internal object ChristmasUiBridge {
         ownerToken = null
     }
 
+    fun recenterWorkspace() {
+        scene?.get()?.recenterWorkspace()
+    }
+
     fun requestRefreshRoomScan() {
         scene?.get()?.refreshRoomScan()
     }

@@ -340,6 +340,30 @@ class ChristmasGameStore(
         val prop = s.props.find { it.propId == cmd.propId } ?: return s
         if (!cmd.newPosition.isFinite() || cmd.yawDeg.isInfinite()) return s
         val others = s.props.filterNot { it.propId == prop.propId }
+        if (cmd.freePlacement) {
+            val p = cmd.newPosition
+            if (p.x !in -8f..8f || p.z !in -8f..8f || p.y !in -1f..4f) return s
+            val surface = cmd.surfaceId.ifBlank { if (prop.role == WALL_DECOR) "wall_free" else "floor_free" }
+            val radius = when (prop.role) {
+                TABLE_PROP -> .09f
+                FLOOR_LANDMARK -> .32f
+                else -> 0f
+            }
+            var x = p.x
+            var z = p.z
+            if (radius > 0f) for (other in others) {
+                val q = other.position
+                if (kotlin.math.abs(q.y - p.y) > .12f || other.role == WALL_DECOR) continue
+                val dx = x - q.x
+                val dz = z - q.z
+                val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+                if (dist >= radius) continue
+                x = (q.x + if (dist > 0f) radius * dx / dist else if (x > 0f) -radius else radius).coerceIn(-8f, 8f)
+                z = (q.z + if (dist > 0f) radius * dz / dist else 0f).coerceIn(-8f, 8f)
+            }
+            return s.moveProp(prop.copy(surfaceId = surface, position = Vec3(x, p.y, z),
+                yawDeg = if (cmd.yawDeg.isFinite()) cmd.yawDeg else prop.yawDeg))
+        }
         val room = if (cmd.surfaceId.isBlank()) s.room else {
             val surface = s.room.surfaces.find { it.id == cmd.surfaceId } ?: return s
             val floorGift = prop.role == TABLE_PROP && surface.category == SurfaceCategory.FLOOR
@@ -372,7 +396,17 @@ class ChristmasGameStore(
     private fun relocateCreature(s: GameSnapshot, cmd: RelocateCreature): GameSnapshot {
         val creature = s.creatures.find { it.creatureId == cmd.creatureId } ?: return s
         if (!cmd.targetPosition.isFinite()) return s
-        val updated = creature.copy(homePosition = Vec3(
+        val updated = if (cmd.freeDrop) {
+            val x = cmd.targetPosition.x.coerceIn(-7.5f, 7.5f)
+            val z = cmd.targetPosition.z.coerceIn(-7.5f, 7.5f)
+            creature.copy(
+                surfaceId = "floor_free", homePosition = Vec3(x, creature.floorY, z),
+                patrolMinX = minOf(creature.patrolMinX, x - .8f).coerceIn(-7.5f, 7.5f),
+                patrolMaxX = maxOf(creature.patrolMaxX, x + .8f).coerceIn(-7.5f, 7.5f),
+                patrolMinZ = minOf(creature.patrolMinZ, z - .8f).coerceIn(-7.5f, 7.5f),
+                patrolMaxZ = maxOf(creature.patrolMaxZ, z + .8f).coerceIn(-7.5f, 7.5f),
+            )
+        } else creature.copy(homePosition = Vec3(
             cmd.targetPosition.x.coerceIn(creature.patrolMinX, creature.patrolMaxX),
             creature.floorY,
             cmd.targetPosition.z.coerceIn(creature.patrolMinZ, creature.patrolMaxZ),
