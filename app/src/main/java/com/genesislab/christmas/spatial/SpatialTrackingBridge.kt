@@ -87,7 +87,9 @@ internal class SpatialTrackingBridge {
             val pose = hmd?.latestData?.hmdPose ?: return@runCatching
             headPos = rootEntity.convertPositionFrom(pose.position, null)
             headFwd = rootEntity.convertRotationFrom(pose.rotation, null).rotateVector(forward)
-            hasHeadPose = headPos.isFinite() && headPos.y in .45f..2.35f && headFwd.isFinite()
+            val fwdLen2 = headFwd.x * headFwd.x + headFwd.y * headFwd.y + headFwd.z * headFwd.z
+            // On real PICO DefaultStage, local origin (0,0,0) may sit near launch eye height (headPos.y ~ 0m, floorY ~ -1.1m).
+            hasHeadPose = headPos.isFinite() && headPos.y in -3.0f..3.5f && headFwd.isFinite() && fwdLen2 > 1e-4f
         }
         runCatching {
             val data = hands?.latestData ?: return@runCatching

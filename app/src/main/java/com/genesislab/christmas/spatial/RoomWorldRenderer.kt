@@ -20,6 +20,7 @@ import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.Job
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -54,10 +55,11 @@ internal class RoomWorldRenderer(
     fun draggedElementId(pointerId: Long) = draggedProps[pointerId]?.data?.elementId
     fun draggedPosition(pointerId: Long) = draggedProps[pointerId]?.location
 
-    /** Returns (visualSpanMeters, visualHeightMeters, isBottomPivot) for size-aware gaze pull framing. */
+    /** Returns held-scale (visualSpanMeters, visualHeightMeters, isBottomPivot) for size-aware gaze pull framing. */
     fun visualMetrics(propId: Long): Triple<Float, Float, Boolean>? {
         val prop = props.find { it.data.propId == propId } ?: return null
-        return Triple(prop.size.span * prop.scale, prop.size.h * prop.scale, prop.size.pivot == Pivot.BOTTOM_CENTER)
+        val heldScale = prop.heldDisplayScale
+        return Triple(prop.size.span * heldScale, prop.size.h * heldScale, prop.size.pivot == Pivot.BOTTOM_CENTER)
     }
 
     fun previewExternalDrop(worldPos: Vector3, role: SpatialRole, room: RoomSnapshot, modelName: String? = null) {
@@ -191,13 +193,16 @@ internal class RoomWorldRenderer(
         return true
     }
 
-    fun drag(pointerId: Long, delta: Vector3, room: RoomSnapshot, reeling: Boolean = false) {
+    fun drag(
+        pointerId: Long, delta: Vector3, room: RoomSnapshot, reeling: Boolean = false, minFloorY: Float = Float.NaN,
+    ) {
         val prop = draggedProps[pointerId] ?: return
         val now = SystemClock.uptimeMillis()
         val dtSec = (now - prop.lastDragMs).coerceIn(8L, 80L) / 1000f
         prop.lastDragMs = now
-        val floor = room.floorHeight()
-        val ceiling = room.ceilingHeight(floor)
+        val roomFloor = room.floorHeight()
+        val floor = if (minFloorY.isFinite()) minOf(roomFloor, minFloorY) else roomFloor
+        val ceiling = room.ceilingHeight(roomFloor)
         val p = prop.location
         val next = Vector3((p.x + delta.x).coerceIn(-8f, 8f),
             (p.y + delta.y).coerceIn(floor, ceiling - .15f), (p.z + delta.z).coerceIn(-8f, 8f))
@@ -719,6 +724,12 @@ internal class RoomWorldRenderer(
         }
 
         private val displayScale get() = if (data.role == SpatialRole.TABLE_PROP) data.scale * 1.18f else data.scale
+        val heldDisplayScale: Float
+            get() {
+                val baseScale = displayScale
+                val fullSpan = size.span * baseScale
+                return if (fullSpan > .62f) baseScale * (.52f / fullSpan).coerceIn(.24f, 1f) else baseScale
+            }
         var pointer: Long? = null
         var order = 0L
         var location = displayPosition()
@@ -875,7 +886,7 @@ internal class RoomWorldRenderer(
                 resetThrowState()
                 animate(location, scale, dur, arc)
             } else if (old.surfaceId != next.surfaceId || old.position != next.position ||
-                old.yawDeg != next.yawDeg || old.scale != next.scale) {
+                old.yawDeg != next.yawDeg || old.scale != next.scale || abs(scale - displayScale) > .005f) {
                 val arc = pendingThrowArc
                 val dur = if (pendingThrowDuration > 0f) pendingThrowDuration
                     else if (inFlight) (duration - elapsed).coerceAtLeast(.18f) else .45f
@@ -934,7 +945,15 @@ internal class RoomWorldRenderer(
         }
 
         fun tick(dt: Float) {
-            if (pointer == null) move(dt)
+            if (pointer == null) {
+                move(dt)
+            } else {
+                val desired = heldDisplayScale
+                if (abs(scale - desired) > .002f) {
+                    scale = lerp(scale, desired, 1f - exp(-12f * dt))
+                    base.setScaleVector(Poses.size(scale))
+                }
+            }
             val id = data.elementId
             effect?.tick(dt, 1f - celebrating)
             val active = celebrating < 1f

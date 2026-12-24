@@ -382,8 +382,8 @@ internal class WorkbenchRingView(
         orb.lastDragMs = now
         val local = orb.position + worldDeltaToLocal(delta)
         val p = localToWorld(local)
-        val nextLocal = if (p.x in -8f..8f && p.y in -1f..4f && p.z in -8f..8f) local else
-            worldToLocal(Vector3(p.x.coerceIn(-8f, 8f), p.y.coerceIn(-1f, 4f), p.z.coerceIn(-8f, 8f)))
+        val nextLocal = if (p.x in -8f..8f && p.y in -3.5f..4.5f && p.z in -8f..8f) local else
+            worldToLocal(Vector3(p.x.coerceIn(-8f, 8f), p.y.coerceIn(-3.5f, 4.5f), p.z.coerceIn(-8f, 8f)))
         orb.move(nextLocal)
         val nextWorld = localToWorld(nextLocal)
         if (reeling) {

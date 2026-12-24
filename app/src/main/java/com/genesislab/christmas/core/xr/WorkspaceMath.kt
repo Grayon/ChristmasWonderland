@@ -23,7 +23,9 @@ fun flatForward(v: Vec3): Vec3 {
 }
 
 fun computeWorkspacePoseFromHead(eyePos: Vec3, headForward: Vec3, floorY: Float): WorkspacePose {
-    if (!eyePos.isFinite() || eyePos.y !in .45f..2.35f || !floorY.isFinite()) return defaultSeatedWorkspacePose()
+    if (!eyePos.isFinite() || !floorY.isFinite()) return defaultSeatedWorkspacePose()
+    val heightRef = if (floorY < 0f) eyePos.y - floorY else eyePos.y
+    if (heightRef !in .45f..2.35f || eyePos.y !in -3.0f..3.5f) return defaultSeatedWorkspacePose()
     val f = flatForward(headForward)
     val right = Vec3(-f.z, 0f, f.x)
     // The panel's local +Z must face back towards the eye.
@@ -79,9 +81,9 @@ object GazeForcePullMath {
     }
 
     /**
-     * Resolves a stage-space pull target guaranteed to lie in front of the user along their current sightline
-     * and comfortably in front of the pinching hand (scaled by the model's visual span so even large creatures
-     * or landmarks remain completely visible in the user's FOV rather than burying inside the hand).
+     * Resolves a stage-space pull target hovering directly in front of the user's pinching hand (14–28 cm ahead
+     * horizontally, lifted cleanly into mid-air off the floor) so objects reliably fly off the floor to the hand
+     * while keeping their full 3D silhouette unobstructed in the user's sightline.
      */
     fun computeSafePullTarget(
         eyePos: Vec3,
@@ -90,57 +92,61 @@ object GazeForcePullMath {
         floorY: Float,
         bottomPivotOffset: Float = 0f,
         visualSpan: Float = 0.10f,
+        headForward: Vec3 = Vec3.ZERO,
+        minFloorClearance: Float = 0f,
     ): Vec3 {
-        val safeFloor = if (floorY.isFinite()) floorY else 0f
         if (!eyePos.isFinite() || !objectPos.isFinite()) return objectPos
-        val clampedSpan = if (visualSpan.isFinite() && visualSpan > 0f) visualSpan.coerceIn(0.08f, 2.10f) else 0.10f
-        val forwardFromHand = (0.12f + clampedSpan * 0.45f).coerceIn(0.15f, 0.92f)
-        val minEyeDist = (0.38f + clampedSpan * 0.58f).coerceIn(0.43f, 1.48f)
-        val maxEyeDist = maxOf(minEyeDist + 0.18f, 1.55f)
+        val safeFloor = if (floorY.isFinite()) floorY else (eyePos.y - 1.20f)
+        val effSpan = if (visualSpan.isFinite() && visualSpan > 0f) visualSpan.coerceIn(0.08f, 0.65f) else 0.10f
+        // Keep the item right in front of the pinched fingers (14–28 cm), never 1m+ away on the floor!
+        val forwardFromHand = (0.12f + effSpan * 0.26f).coerceIn(0.14f, 0.28f)
+        val minBaseY = safeFloor + minFloorClearance.coerceAtLeast(0f)
 
         val toObj = objectPos - eyePos
         val dist = toObj.length()
         val sightDir = if (dist.isFinite() && dist > 1e-4f) toObj * (1f / dist) else Vec3(0f, 0f, -1f)
+        val hasHeadFwd = headForward.isFinite() &&
+            (headForward.x * headForward.x + headForward.z * headForward.z) > 1e-4f
+        val flatHead = if (hasHeadFwd) flatForward(headForward) else flatForward(sightDir)
+
         if (trackedPinchPos != null && trackedPinchPos.isFinite()) {
             val toHand = trackedPinchPos - eyePos
             val handDist = toHand.length()
-            if (handDist.isFinite() && handDist in 0.15f..1.05f &&
-                trackedPinchPos.y in (safeFloor - 0.05f)..(eyePos.y + 0.45f)
+            if (handDist.isFinite() && handDist in 0.10f..1.18f &&
+                trackedPinchPos.y in (safeFloor - 0.15f)..(eyePos.y + 0.55f)
             ) {
+                val flatHand = if (toHand.x * toHand.x + toHand.z * toHand.z > 1e-4f) {
+                    flatForward(toHand)
+                } else flatHead
                 val handDir = toHand * (1f / handDist)
-                if (handDir.dot(sightDir) >= 0.30f) {
-                    val flatHand = flatForward(toHand)
-                    // Blend horizontal hand azimuth with gentle pitch so looking down at your hand
-                    // still presents tall creatures/landmarks cleanly upright in front of your fingers.
-                    val presentDir = Vec3(
-                        handDir.x * 0.72f + flatHand.x * 0.28f,
-                        (handDir.y * 0.55f).coerceIn(-0.28f, 0.22f),
-                        handDir.z * 0.72f + flatHand.z * 0.28f,
-                    ).normalized().let { if (it == Vec3.ZERO) handDir else it }
-                    val targetDist = (handDist + forwardFromHand).coerceIn(minEyeDist, maxEyeDist)
-                    val extraAhead = (targetDist - handDist).coerceAtLeast(forwardFromHand * 0.75f)
-                    val presented = trackedPinchPos + presentDir * extraAhead
+                // When headForward is known, accept the user's real hand anywhere in their front/armrest hemisphere
+                // even while gazing sideways/down at a floor item; still reject corrupted behind-the-back poses.
+                val inFrontWorkspace = if (hasHeadFwd) {
+                    flatHand.dot(flatHead) >= -0.22f
+                } else {
+                    handDir.dot(sightDir) >= 0.25f
+                }
+                if (inFrontWorkspace) {
+                    // Project strictly horizontally (y = 0) ahead of the hand so looking/holding low never pushes Y onto the floor.
+                    val targetY = (trackedPinchPos.y + 0.02f - bottomPivotOffset).coerceAtLeast(minBaseY)
                     return Vec3(
-                        presented.x,
-                        (presented.y - bottomPivotOffset).coerceAtLeast(safeFloor),
-                        presented.z,
+                        trackedPinchPos.x + flatHand.x * forwardFromHand,
+                        targetY,
+                        trackedPinchPos.z + flatHand.z * forwardFromHand,
                     )
                 }
             }
         }
-        val flatSight = flatForward(sightDir)
-        val fallbackDir = Vec3(
-            sightDir.x * 0.75f + flatSight.x * 0.25f,
-            sightDir.y.coerceIn(-0.26f, 0.20f),
-            sightDir.z * 0.75f + flatSight.z * 0.25f,
-        ).normalized().let { if (it == Vec3.ZERO) sightDir else it }
-        val baseHold = if (dist.isFinite() && dist > 0.38f) minOf(0.58f, maxOf(0.42f, dist * 0.65f)) else 0.50f
-        val holdDist = maxOf(baseHold, minEyeDist)
-        val fallback = eyePos + fallbackDir * holdDist + Vec3(0f, -0.08f, 0f)
+        // Fallback when hand tracking is unavailable: hover in mid-air at comfortable arm's reach in front of the user,
+        // never down along a floor-pointing gaze ray.
+        val flatAim = flatForward(sightDir)
+        val holdDist = (0.48f + effSpan * 0.22f).coerceIn(0.48f, 0.64f)
+        val fallbackCenterY = (eyePos.y - 0.20f).coerceAtLeast(safeFloor + 0.48f)
+        val fallbackY = (fallbackCenterY - bottomPivotOffset).coerceAtLeast(minBaseY)
         return Vec3(
-            fallback.x,
-            (fallback.y - bottomPivotOffset).coerceAtLeast(safeFloor),
-            fallback.z,
+            eyePos.x + flatAim.x * holdDist,
+            fallbackY,
+            eyePos.z + flatAim.z * holdDist,
         )
     }
 }

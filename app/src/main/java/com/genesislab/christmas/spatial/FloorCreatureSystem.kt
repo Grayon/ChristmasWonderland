@@ -107,7 +107,7 @@ internal class FloorCreatureSystem(
 
     fun draggedPosition(pointerId: Long) = heldActors[pointerId]?.let { Vector3(it.x, it.baseY, it.z) }
 
-    fun visualHeightOf(creatureId: Long): Float? = actors.find { it.state.creatureId == creatureId }?.height
+    fun visualHeightOf(creatureId: Long): Float? = actors.find { it.state.creatureId == creatureId }?.heldHeight
 
     fun predictHeldDropWorld(pointerId: Long): Vector3? = heldActors[pointerId]?.predictDropWorld()
 
@@ -116,8 +116,8 @@ internal class FloorCreatureSystem(
         return actor.state.creatureId
     }
 
-    fun dragCreature(pointerId: Long, delta: Vector3, reeling: Boolean = false) {
-        heldActors[pointerId]?.drag(delta, reeling)
+    fun dragCreature(pointerId: Long, delta: Vector3, reeling: Boolean = false, minFloorY: Float = Float.NaN) {
+        heldActors[pointerId]?.drag(delta, reeling, minFloorY)
     }
 
     fun releaseCreature(pointerId: Long, cancelled: Boolean = false) {
@@ -511,6 +511,8 @@ internal class FloorCreatureSystem(
         private val scaleMultiplier = if (state.elementId == "reindeer") 1.18f else 1.22f
         private val targetScale = def.targetScale * scaleMultiplier
         val height = size.h * targetScale
+        private val heldScale = if (height > .54f) targetScale * (.48f / height).coerceIn(.58f, 1f) else targetScale
+        val heldHeight = size.h * heldScale
         private val mist = when (state.elementId) {
             "snowman", "reindeer" -> MuzzleMist(gait, size, state.elementId == "reindeer")
             else -> null
@@ -884,12 +886,13 @@ internal class FloorCreatureSystem(
             stars.emit(Vector3(x, holdY, z), .14f, 8)
         }
 
-        fun drag(delta: Vector3, reeling: Boolean) {
+        fun drag(delta: Vector3, reeling: Boolean, minFloorY: Float = Float.NaN) {
             val now = SystemClock.uptimeMillis()
             val dtSec = (now - lastDragUptimeMs).coerceIn(8L, 80L) / 1000f
             lastDragUptimeMs = now
+            val effFloor = if (minFloorY.isFinite()) minOf(state.floorY, minFloorY) else state.floorY
             val nextX = (holdX + delta.x).coerceIn(airX.min, airX.max)
-            val nextY = (holdY + delta.y).coerceIn(state.floorY + .08f, state.floorY + 2f)
+            val nextY = (holdY + delta.y).coerceIn(effFloor + .08f, maxOf(state.floorY, effFloor) + 2.2f)
             val nextZ = (holdZ + delta.z).coerceIn(airZ.min, airZ.max)
             if (reeling) {
                 throwVx = 0f
@@ -997,6 +1000,10 @@ internal class FloorCreatureSystem(
 
         private fun tickHeld(dt: Float, runJoints: Boolean) {
             danglingTime += dt
+            if (abs(currentScale - heldScale) > .002f) {
+                currentScale = lerp(currentScale, heldScale, 1f - exp(-12f * dt))
+                body.setScaleVector(Poses.size(currentScale))
+            }
             val face = atan2(-x, -z) * 360f / TAU
             yaw = (yaw + angleDelta(yaw, face) * (1f - exp(-5f * dt))) % 360f
             val alt = Poses.altitude(holdY - state.floorY)
@@ -1029,6 +1036,10 @@ internal class FloorCreatureSystem(
 
         private fun tickThrown(dt: Float, runJoints: Boolean) {
             danglingTime += dt
+            if (abs(currentScale - targetScale) > .002f) {
+                currentScale = lerp(currentScale, targetScale, 1f - exp(-10f * dt))
+                body.setScaleVector(Poses.size(currentScale))
+            }
             throwVy -= 9.8f * dt
             val drag = 1f - .008f * (dt * 60f)
             throwVx *= drag

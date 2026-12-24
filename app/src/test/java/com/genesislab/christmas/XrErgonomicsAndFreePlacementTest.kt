@@ -203,34 +203,72 @@ class XrErgonomicsAndFreePlacementTest {
             eyePos = eye, objectPos = obj, trackedPinchPos = validHandInFront, floorY = 0f,
             bottomPivotOffset = 0.06f, visualSpan = 0.10f,
         )
-        // Must present slightly in front of the hand (not buried inside the hand center) along the +X hand ray!
-        assertTrue("Presented target must sit in front of the pinching hand",
-            targetToHand.x > validHandInFront.x + 0.10f)
-        assertTrue(eye.distanceTo(targetToHand) > eye.distanceTo(validHandInFront) + 0.10f)
-        assertTrue(targetToHand.y >= 0f)
+        // Must hover 14–28 cm directly in front of the pinching hand (never buried at 0 cm, never 1m+ away on the floor).
+        val handToTargetHoriz = kotlin.math.hypot(
+            (targetToHand.x - validHandInFront.x).toDouble(),
+            (targetToHand.z - validHandInFront.z).toDouble(),
+        ).toFloat()
+        assertTrue("Presented target must sit 14-28cm in front of pinching hand, was $handToTargetHoriz",
+            handToTargetHoriz in 0.13f..0.29f)
+        assertTrue("Presented target must stay airborne at hand height, was ${targetToHand.y}",
+            targetToHand.y >= 0.85f)
 
-        // Larger creatures/landmarks must float further ahead of the hand so the whole 3D silhouette is visible.
+        // Held miniature creatures/landmarks (~0.50-0.52m span) float slightly further ahead of fingers AND stay airborne!
         val reindeerTarget = GazeForcePullMath.computeSafePullTarget(
             eyePos = eye, objectPos = obj, trackedPinchPos = validHandInFront, floorY = 0f,
-            bottomPivotOffset = 0.34f, visualSpan = 0.80f,
+            bottomPivotOffset = 0.17f, visualSpan = 0.48f, minFloorClearance = 0.26f,
         )
         val treeTarget = GazeForcePullMath.computeSafePullTarget(
             eyePos = eye, objectPos = obj, trackedPinchPos = validHandInFront, floorY = 0f,
-            bottomPivotOffset = 0.72f, visualSpan = 1.75f,
+            bottomPivotOffset = 0.19f, visualSpan = 0.52f, minFloorClearance = 0.24f,
         )
-        assertTrue(eye.distanceTo(reindeerTarget) > eye.distanceTo(targetToHand) + 0.25f)
-        assertTrue(eye.distanceTo(treeTarget) > eye.distanceTo(reindeerTarget) + 0.35f)
-        assertTrue(reindeerTarget.y >= 0f && treeTarget.y >= 0f)
+        assertTrue(eye.distanceTo(reindeerTarget) > eye.distanceTo(targetToHand) + 0.06f)
+        assertTrue(eye.distanceTo(treeTarget) > eye.distanceTo(reindeerTarget))
+        assertTrue("Held reindeer and tree must hover well off the floor",
+            reindeerTarget.y >= 0.70f && treeTarget.y >= 0.68f)
 
         // Bogus coordinate behind the user (-X) or far outside forward cone must NEVER be used;
-        // fallback must stay directly along the +X sightline in front of the user.
+        // fallback must stay airborne directly in front of the user rather than dropping onto the floor.
         val bogusBehind = eye + Vec3(-0.45f, -0.15f, 0.10f)
         val safeFallback = GazeForcePullMath.computeSafePullTarget(
-            eyePos = eye, objectPos = obj, trackedPinchPos = bogusBehind, floorY = 0f, bottomPivotOffset = 0.06f,
+            eyePos = eye, objectPos = Vec3(2.4f, 0f, 0f), trackedPinchPos = bogusBehind, floorY = 0f,
+            bottomPivotOffset = 0.16f, visualSpan = 0.48f, headForward = Vec3(1f, 0f, 0f), minFloorClearance = 0.25f,
         )
-        assertTrue("Safe pull target must be in front of user (+X)", safeFallback.x > eye.x + 0.35f)
+        assertTrue("Safe pull target must be in front of user (+X)", safeFallback.x > eye.x + 0.45f)
         assertEquals(0f, safeFallback.z, .0001f)
-        assertTrue(safeFallback.y >= 0f)
+        assertTrue("Fallback must stay airborne off the floor, was ${safeFallback.y}", safeFallback.y >= 0.50f)
+    }
+
+    @Test fun realHeadsetEyeOriginNegativeFloorAndSidewaysArmrestGazePullComeToHand() {
+        // Real PICO DefaultStage often initializes origin near seated HMD eye height (eye.y ~ 0.05m, floorY ~ -1.12m).
+        val realEye = Vec3(0f, 0.05f, 0f)
+        val realFloor = -1.12f
+        val headFwd = Vec3(0f, 0f, -1f)
+        val workspace = computeWorkspacePoseFromHead(realEye, headFwd, realFloor)
+        assertNotEquals(defaultSeatedWorkspacePose(), workspace)
+        assertEquals(-0.23f, workspace.workbenchPos.y, .001f)
+
+        // User gazes 50 deg to the left at a penguin on the floor (-1.8, -1.12, -1.5) while pinching with their
+        // right hand resting comfortably on their right sofa armrest (+0.32, -0.35, -0.14).
+        val floorPenguin = Vec3(-1.8f, realFloor, -1.5f)
+        val rightArmrestHand = Vec3(0.32f, -0.35f, -0.14f)
+        val pulled = GazeForcePullMath.computeSafePullTarget(
+            eyePos = realEye,
+            objectPos = floorPenguin,
+            trackedPinchPos = rightArmrestHand,
+            floorY = realFloor,
+            bottomPivotOffset = 0.16f,
+            visualSpan = 0.46f,
+            headForward = headFwd,
+            minFloorClearance = 0.26f,
+        )
+        // Must fly OVER to the user's right armrest hand (+X), lifted ~63cm above the -1.12m floor — NEVER stuck on the floor!
+        assertTrue("Item must come over to the pinching right hand (+X), was ${pulled.x}", pulled.x > 0.40f)
+        assertTrue("Item must hover high off the -1.12m floor at hand height, was ${pulled.y}",
+            pulled.y >= realFloor + 0.55f)
+        val distFromHand = rightArmrestHand.distanceTo(pulled)
+        assertTrue("Item must hover right in front of the hand (14-34cm), was $distFromHand",
+            distFromHand in 0.14f..0.34f)
     }
 
     @Test fun candleBesideTableAndInsideObstacleSurvivesReloadAndRoomRefinement() {

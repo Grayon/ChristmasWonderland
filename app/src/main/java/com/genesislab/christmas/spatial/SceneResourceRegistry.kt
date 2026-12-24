@@ -180,7 +180,7 @@ internal fun flight(from: Vector3, to: Vector3, height: Float) = trajectory(48) 
 
 /** Shared pre-baked offsets and rotations (~6.2k objects). Avoid constructing math objects in animation loops. */
 internal object Poses {
-    private val altitudes = Array(221) { Vector3(0f, it * .01f, 0f) }
+    private val altitudes = Array(321) { Vector3(0f, (it - 80) * .01f, 0f) }
     private val heights = Array(321) { Vector3(0f, (it - 160) * .0025f, 0f) }
     private val sizes = Array(381) { i ->
         val s = when {
@@ -257,7 +257,7 @@ internal object Poses {
             (rollDeg / 6f).roundToInt().coerceIn(-4, 4) + 4
     ]
 
-    fun altitude(y: Float) = altitudes[(y * 100f).roundToInt().coerceIn(0, 220)]
+    fun altitude(y: Float) = altitudes[(80 + (y * 100f).roundToInt()).coerceIn(0, 320)]
     fun lift(y: Float) = heights[(160 + (y * 400f).roundToInt()).coerceIn(0, 320)]
     fun size(diameter: Float): Vector3 {
         val idx = when {

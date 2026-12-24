@@ -164,7 +164,7 @@ fun HomeStage() {
                 }
                 fun finish(id: Long, track: PointerTrack, now: Long) {
                     val ctrl = stage.controller ?: return
-                    if (!track.movedPastSlop && now - track.downTimeMs in 0L until 340L)
+                    if (!track.movedPastSlop && !ctrl.isDragEngaged(id) && now - track.downTimeMs in 0L until 340L)
                         ctrl.onPointerTap(id, track.targetEntity)
                     else ctrl.onPointerUp(id, cancelled = false)
                 }
@@ -233,7 +233,7 @@ fun HomeStage() {
                                     movement.x * movement.x + movement.y * movement.y + movement.z * movement.z
                                 )
                                 track.initialDeviceDelta = track.initialDeviceDelta + hand
-                                if (track.cumulativeDistMeters < .010f) continue
+                                if (track.cumulativeDistMeters < .008f) continue
                                 track.movedPastSlop = true
                                 movement = delta(pos, track.downPos3D)
                                 val initial = track.initialDeviceDelta

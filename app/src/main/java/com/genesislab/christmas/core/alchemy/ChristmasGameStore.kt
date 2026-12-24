@@ -337,7 +337,7 @@ class ChristmasGameStore(
     private fun deployFreeFromWorkbench(
         s: GameSnapshot, id: String, target: Vec3, surfaceId: String, freeYawDeg: Float,
     ): GameSnapshot {
-        val p = Vec3(target.x.coerceIn(-7.5f, 7.5f), target.y.coerceIn(-1f, 4f), target.z.coerceIn(-7.5f, 7.5f))
+        val p = Vec3(target.x.coerceIn(-7.5f, 7.5f), target.y.coerceIn(-3.5f, 4.5f), target.z.coerceIn(-7.5f, 7.5f))
         val def = catalog[id]
         val role = def.spatialRole
         if (role == FLOOR_CREATURE) {
@@ -628,7 +628,7 @@ class ChristmasGameStore(
         val others = s.props.filterNot { it.propId == prop.propId }
         if (cmd.freePlacement) {
             val p = cmd.newPosition
-            if (p.x !in -8f..8f || p.z !in -8f..8f || p.y !in -1f..4f) return s
+            if (p.x !in -8f..8f || p.z !in -8f..8f || p.y !in -3.5f..4.5f) return s
             val surface = cmd.surfaceId.ifBlank { if (prop.role == WALL_DECOR) "wall_free" else "floor_free" }
             val radius = when (prop.role) {
                 TABLE_PROP -> .09f
