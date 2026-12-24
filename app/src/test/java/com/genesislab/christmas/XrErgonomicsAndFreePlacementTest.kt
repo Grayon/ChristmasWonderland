@@ -200,11 +200,27 @@ class XrErgonomicsAndFreePlacementTest {
         val obj = Vec3(2.4f, 0.72f, 0f)
         val validHandInFront = eye + Vec3(0.42f, -0.18f, 0.14f)
         val targetToHand = GazeForcePullMath.computeSafePullTarget(
-            eyePos = eye, objectPos = obj, trackedPinchPos = validHandInFront, floorY = 0f, bottomPivotOffset = 0.06f,
+            eyePos = eye, objectPos = obj, trackedPinchPos = validHandInFront, floorY = 0f,
+            bottomPivotOffset = 0.06f, visualSpan = 0.10f,
         )
-        assertEquals(validHandInFront.x, targetToHand.x, .0001f)
-        assertEquals(validHandInFront.y - 0.06f, targetToHand.y, .0001f)
-        assertEquals(validHandInFront.z, targetToHand.z, .0001f)
+        // Must present slightly in front of the hand (not buried inside the hand center) along the +X hand ray!
+        assertTrue("Presented target must sit in front of the pinching hand",
+            targetToHand.x > validHandInFront.x + 0.10f)
+        assertTrue(eye.distanceTo(targetToHand) > eye.distanceTo(validHandInFront) + 0.10f)
+        assertTrue(targetToHand.y >= 0f)
+
+        // Larger creatures/landmarks must float further ahead of the hand so the whole 3D silhouette is visible.
+        val reindeerTarget = GazeForcePullMath.computeSafePullTarget(
+            eyePos = eye, objectPos = obj, trackedPinchPos = validHandInFront, floorY = 0f,
+            bottomPivotOffset = 0.34f, visualSpan = 0.80f,
+        )
+        val treeTarget = GazeForcePullMath.computeSafePullTarget(
+            eyePos = eye, objectPos = obj, trackedPinchPos = validHandInFront, floorY = 0f,
+            bottomPivotOffset = 0.72f, visualSpan = 1.75f,
+        )
+        assertTrue(eye.distanceTo(reindeerTarget) > eye.distanceTo(targetToHand) + 0.25f)
+        assertTrue(eye.distanceTo(treeTarget) > eye.distanceTo(reindeerTarget) + 0.35f)
+        assertTrue(reindeerTarget.y >= 0f && treeTarget.y >= 0f)
 
         // Bogus coordinate behind the user (-X) or far outside forward cone must NEVER be used;
         // fallback must stay directly along the +X sightline in front of the user.

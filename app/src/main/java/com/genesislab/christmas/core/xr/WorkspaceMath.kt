@@ -79,9 +79,9 @@ object GazeForcePullMath {
     }
 
     /**
-     * Resolves a stage-space pull target guaranteed to lie in front of the user along their current sightline.
-     * Uses only verified HandTrackingProvider pinch coordinates inside the forward viewing cone, falling back to
-     * a comfortable arm's-reach hold point directly along the eye-to-object sightline so objects never fly away.
+     * Resolves a stage-space pull target guaranteed to lie in front of the user along their current sightline
+     * and comfortably in front of the pinching hand (scaled by the model's visual span so even large creatures
+     * or landmarks remain completely visible in the user's FOV rather than burying inside the hand).
      */
     fun computeSafePullTarget(
         eyePos: Vec3,
@@ -89,9 +89,15 @@ object GazeForcePullMath {
         trackedPinchPos: Vec3?,
         floorY: Float,
         bottomPivotOffset: Float = 0f,
+        visualSpan: Float = 0.10f,
     ): Vec3 {
         val safeFloor = if (floorY.isFinite()) floorY else 0f
         if (!eyePos.isFinite() || !objectPos.isFinite()) return objectPos
+        val clampedSpan = if (visualSpan.isFinite() && visualSpan > 0f) visualSpan.coerceIn(0.08f, 2.10f) else 0.10f
+        val forwardFromHand = (0.12f + clampedSpan * 0.45f).coerceIn(0.15f, 0.92f)
+        val minEyeDist = (0.38f + clampedSpan * 0.58f).coerceIn(0.43f, 1.48f)
+        val maxEyeDist = maxOf(minEyeDist + 0.18f, 1.55f)
+
         val toObj = objectPos - eyePos
         val dist = toObj.length()
         val sightDir = if (dist.isFinite() && dist > 1e-4f) toObj * (1f / dist) else Vec3(0f, 0f, -1f)
@@ -102,17 +108,35 @@ object GazeForcePullMath {
                 trackedPinchPos.y in (safeFloor - 0.05f)..(eyePos.y + 0.45f)
             ) {
                 val handDir = toHand * (1f / handDist)
-                if (handDir.dot(sightDir) >= 0.35f) {
+                if (handDir.dot(sightDir) >= 0.30f) {
+                    val flatHand = flatForward(toHand)
+                    // Blend horizontal hand azimuth with gentle pitch so looking down at your hand
+                    // still presents tall creatures/landmarks cleanly upright in front of your fingers.
+                    val presentDir = Vec3(
+                        handDir.x * 0.72f + flatHand.x * 0.28f,
+                        (handDir.y * 0.55f).coerceIn(-0.28f, 0.22f),
+                        handDir.z * 0.72f + flatHand.z * 0.28f,
+                    ).normalized().let { if (it == Vec3.ZERO) handDir else it }
+                    val targetDist = (handDist + forwardFromHand).coerceIn(minEyeDist, maxEyeDist)
+                    val extraAhead = (targetDist - handDist).coerceAtLeast(forwardFromHand * 0.75f)
+                    val presented = trackedPinchPos + presentDir * extraAhead
                     return Vec3(
-                        trackedPinchPos.x,
-                        (trackedPinchPos.y - bottomPivotOffset).coerceAtLeast(safeFloor),
-                        trackedPinchPos.z,
+                        presented.x,
+                        (presented.y - bottomPivotOffset).coerceAtLeast(safeFloor),
+                        presented.z,
                     )
                 }
             }
         }
-        val holdDist = if (dist.isFinite() && dist > 0.38f) minOf(0.58f, maxOf(0.38f, dist * 0.65f)) else 0.50f
-        val fallback = eyePos + sightDir * holdDist + Vec3(0f, -0.10f, 0f)
+        val flatSight = flatForward(sightDir)
+        val fallbackDir = Vec3(
+            sightDir.x * 0.75f + flatSight.x * 0.25f,
+            sightDir.y.coerceIn(-0.26f, 0.20f),
+            sightDir.z * 0.75f + flatSight.z * 0.25f,
+        ).normalized().let { if (it == Vec3.ZERO) sightDir else it }
+        val baseHold = if (dist.isFinite() && dist > 0.38f) minOf(0.58f, maxOf(0.42f, dist * 0.65f)) else 0.50f
+        val holdDist = maxOf(baseHold, minEyeDist)
+        val fallback = eyePos + fallbackDir * holdDist + Vec3(0f, -0.08f, 0f)
         return Vec3(
             fallback.x,
             (fallback.y - bottomPivotOffset).coerceAtLeast(safeFloor),

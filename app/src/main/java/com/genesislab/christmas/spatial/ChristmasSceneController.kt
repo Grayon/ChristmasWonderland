@@ -13,9 +13,11 @@ import com.genesislab.christmas.core.ChristmasRuntime
 import com.genesislab.christmas.core.model.AccessoryHostType
 import com.genesislab.christmas.core.model.AtmosphereState
 import com.genesislab.christmas.core.model.AttachedAccessory
+import com.genesislab.christmas.core.model.BASIC_IDS
 import com.genesislab.christmas.core.model.GameCommand
 import com.genesislab.christmas.core.model.GameEvent
 import com.genesislab.christmas.core.model.GameSnapshot
+import com.genesislab.christmas.core.model.ORB_LIMIT
 import com.genesislab.christmas.core.model.PlacedRoomProp
 import com.genesislab.christmas.core.model.RoomCreatureState
 import com.genesislab.christmas.core.model.RoomSurface
@@ -162,6 +164,9 @@ class ChristmasSceneController(private val context: Context) {
         var reelElapsed = 0f
         var capturedInHand = false
         var reelTarget = Vector3.ZERO
+        var initialObjectCenter = Vector3.ZERO
+        var visualSpan = .10f
+        var bottomPivotOffset = 0f
         var pending = Vector3.ZERO
     }
     private class Pinch(val id: Long) {
@@ -208,6 +213,10 @@ class ChristmasSceneController(private val context: Context) {
     private var ringPosition = Vector3.ZERO
     private var ringYaw = Float.NaN
     private var lastEventId = 0L
+    private var carouselCycleTimer = 0f
+    private var carouselCycleSeed = 1L
+    private var pendingRefillTimer = -1f
+    private var customLaunchOrigin: Vector3? = null
     private var unsubscribe: (() -> Unit)? = null
     private var sceneScope: CoroutineScope? = null
     private var resourceRegistry: SceneResourceRegistry? = null
@@ -321,6 +330,11 @@ class ChristmasSceneController(private val context: Context) {
             }
             if (disposed) cancel() else unsubscribe = cancel
             initialFailure?.let { throw it }
+            if (!disposed && !snapshot.isDemoMode && snapshot.orbs.size < ORB_LIMIT) {
+                ChristmasRuntime.dispatch(
+                    GameCommand.CycleWorkbenchOrbs(fillOnly = true, seed = SystemClock.uptimeMillis() xor (++carouselCycleSeed))
+                )
+            }
             if (!disposed) {
                 child.launch {
                     delay(PREWARM_STARTUP_DELAY_MS)
@@ -466,15 +480,56 @@ class ChristmasSceneController(private val context: Context) {
         return if (assist || (type == DragKind.ORB && kind == InteractionKind.DirectPinch)) engage(drag) else true
     }
 
-    private fun resolveSafePullTarget(drag: ActiveDrag, objectPos: Vector3): Vector3 {
+    private fun populateVisualMetrics(drag: ActiveDrag, currentPos: Vector3) {
+        when (drag.type) {
+            DragKind.ORB -> {
+                drag.visualSpan = .09f
+                drag.bottomPivotOffset = 0f
+                drag.initialObjectCenter = currentPos
+            }
+            DragKind.PROP -> {
+                val propId = world?.idOf(drag.target)
+                val metrics = propId?.let { world?.visualMetrics(it) }
+                if (metrics != null) {
+                    val (span, height, bottomPivot) = metrics
+                    drag.visualSpan = span.coerceIn(.14f, 2.05f)
+                    drag.bottomPivotOffset = if (bottomPivot) (height * .42f).coerceIn(.06f, .72f) else 0f
+                    drag.initialObjectCenter = Vector3(
+                        currentPos.x,
+                        currentPos.y + (if (bottomPivot) height * .5f else 0f),
+                        currentPos.z,
+                    )
+                } else {
+                    drag.visualSpan = .24f
+                    drag.bottomPivotOffset = .08f
+                    drag.initialObjectCenter = currentPos
+                }
+            }
+            DragKind.CREATURE -> {
+                val creatureId = creatures?.idOf(drag.target)
+                val height = creatureId?.let { creatures?.visualHeightOf(it) } ?: .55f
+                drag.visualSpan = height.coerceIn(.42f, .92f)
+                drag.bottomPivotOffset = (height * .42f).coerceIn(.14f, .46f)
+                drag.initialObjectCenter = Vector3(currentPos.x, currentPos.y + height * .5f, currentPos.z)
+            }
+            else -> {
+                drag.visualSpan = .10f
+                drag.bottomPivotOffset = 0f
+                drag.initialObjectCenter = currentPos
+            }
+        }
+    }
+
+    private fun resolveSafePullTarget(drag: ActiveDrag, fallbackCurrentPos: Vector3): Vector3 {
         val floor = snapshot.room.floorHeight()
-        val pivotOffset = if (drag.type == DragKind.PROP || drag.type == DragKind.CREATURE) 0.06f else 0f
+        val sightRef = if (drag.initialObjectCenter !== Vector3.ZERO) drag.initialObjectCenter else fallbackCurrentPos
         return GazeForcePullMath.computeSafePullTarget(
             eyePos = eyePos.vec(),
-            objectPos = objectPos.vec(),
+            objectPos = sightRef.vec(),
             trackedPinchPos = pinchPosition(drag.hand)?.vec(),
             floorY = floor,
-            bottomPivotOffset = pivotOffset,
+            bottomPivotOffset = drag.bottomPivotOffset,
+            visualSpan = drag.visualSpan,
         ).spatial()
     }
 
@@ -498,15 +553,23 @@ class ChristmasSceneController(private val context: Context) {
                 return false
             }
         }
+        val currentPos = if (drag.type == DragKind.ORB || drag.type == DragKind.PROP || drag.type == DragKind.CREATURE) {
+            position(drag)
+        } else null
+        if (currentPos != null) populateVisualMetrics(drag, currentPos)
         if (drag.kind == InteractionKind.GazePinch || drag.kind == InteractionKind.RayBasedPinch) {
-            val currentPos = if (drag.type == DragKind.PROP || drag.type == DragKind.CREATURE) position(drag) else null
-            if (trackingBridge.hasHeadPose && currentPos != null &&
-                distanceSquared(eyePos, currentPos) > 0.85f * 0.85f
-            ) {
-                drag.reelActive = true
-                drag.reelElapsed = 0f
-                drag.capturedInHand = false
-                drag.reelTarget = resolveSafePullTarget(drag, currentPos)
+            if (trackingBridge.hasHeadPose && currentPos != null) {
+                val pullTarget = resolveSafePullTarget(drag, currentPos)
+                if (distanceSquared(currentPos, pullTarget) > 0.07f * 0.07f) {
+                    drag.reelActive = true
+                    drag.reelElapsed = 0f
+                    drag.capturedInHand = false
+                    drag.reelTarget = pullTarget
+                } else {
+                    drag.reelActive = false
+                    drag.capturedInHand = true
+                    drag.lastPinch = pinchPosition(drag.hand)
+                }
             } else {
                 drag.reelActive = false
                 drag.capturedInHand = true
@@ -561,20 +624,108 @@ class ChristmasSceneController(private val context: Context) {
         moveObject(drag, clampStep(delta, 0.35f))
     }
 
+    private fun segmentDistSquaredToPoint(a: Vector3, b: Vector3, p: Vector3): Float {
+        val abx = b.x - a.x
+        val aby = b.y - a.y
+        val abz = b.z - a.z
+        val len2 = abx * abx + aby * aby + abz * abz
+        if (!len2.isFinite() || len2 < 1e-8f) return distanceSquared(a, p)
+        val t = (((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / len2).coerceIn(0f, 1f)
+        val cx = a.x + abx * t
+        val cy = a.y + aby * t
+        val cz = a.z + abz * t
+        val dx = p.x - cx
+        val dy = p.y - cy
+        val dz = p.z - cz
+        return dx * dx + dy * dy + dz * dz
+    }
+
+    private fun isInTrashCaptureZone(drag: ActiveDrag, predictedEnd: Vector3? = null): Boolean {
+        val bench = workbench ?: return false
+        if (drag.type != DragKind.ORB && drag.type != DragKind.PROP && drag.type != DragKind.CREATURE) return false
+        val bin = bench.trashBinMouthWorld()
+        val rawPos = position(drag) ?: return false
+        val centerPos = Vector3(rawPos.x, rawPos.y + drag.bottomPivotOffset * .5f, rawPos.z)
+        val directRadius = if (drag.type == DragKind.ORB) .165f else .29f
+        if (distanceSquared(centerPos, bin) <= directRadius * directRadius ||
+            distanceSquared(rawPos, bin) <= directRadius * directRadius
+        ) return true
+        // When holding a large prop/creature presented in front of the hand, bringing your pinching hand
+        // directly over the trash bin also counts so you don't have to back up to hit the bin!
+        if (drag.type != DragKind.ORB) {
+            pinchPosition(drag.hand)?.let { handPos ->
+                if (distanceSquared(handPos, bin) <= .20f * .20f) return true
+            }
+        }
+        if (predictedEnd != null && predictedEnd !== rawPos) {
+            val throwRadius = if (drag.type == DragKind.ORB) .24f else .36f
+            if (segmentDistSquaredToPoint(centerPos, predictedEnd, bin) <= throwRadius * throwRadius) return true
+        }
+        return false
+    }
+
+    private fun updateTrashAndOrbDropPreview() {
+        val bench = workbench ?: return
+        var anyTrash = false
+        var previewOrbDrag: ActiveDrag? = null
+        for (d in frameDrags) {
+            if (!d.engaged) continue
+            if (isInTrashCaptureZone(d)) {
+                anyTrash = true
+            } else if (d.type == DragKind.ORB && bench.outsideRing(d.id) && bench.partnerId(d.id) == null) {
+                previewOrbDrag = d
+            }
+        }
+        bench.setTrashHighlight(anyTrash)
+        if (anyTrash) {
+            world?.setSnapHighlight(null)
+            world?.hideExternalDropPreview()
+            return
+        }
+        if (previewOrbDrag != null) {
+            val elemId = bench.draggedElementId(previewOrbDrag.id)
+            val orbPos = bench.draggedWorldPosition(previewOrbDrag.id)
+            if (elemId != null && orbPos != null) {
+                val def = ChristmasRuntime.catalog[elemId]
+                val attachPreview = accessoryTarget(previewOrbDrag, preview = true)
+                if (attachPreview == null && !isAccessoryElement(elemId) &&
+                    def.spatialRole != SpatialRole.INGREDIENT && def.spatialRole != SpatialRole.ROOM_ATMOSPHERE
+                ) {
+                    world?.previewExternalDrop(orbPos, def.spatialRole, snapshot.room, def.modelName)
+                } else if (isAccessoryElement(elemId)) {
+                    // If an accessory orb (e.g. santa_hat, stockings) isn't snapping to a host, show surface drop reticle if placeable!
+                    if (def.spatialRole != SpatialRole.INGREDIENT) {
+                        world?.previewExternalDrop(orbPos, def.spatialRole, snapshot.room, def.modelName)
+                    } else {
+                        world?.hideExternalDropPreview()
+                    }
+                } else {
+                    world?.hideExternalDropPreview()
+                }
+            }
+        } else {
+            world?.hideExternalDropPreview()
+        }
+    }
+
     private fun moveObject(drag: ActiveDrag, delta: Vector3) {
         when (drag.type) {
-            DragKind.ORB -> workbench?.drag(drag.id, delta)?.let { other ->
+            DragKind.ORB -> workbench?.drag(drag.id, delta, drag.reelActive)?.let { other ->
+                workbench?.setTrashHighlight(false)
+                world?.hideExternalDropPreview()
                 combine(drag.id, other)
                 return
             }
             DragKind.PROP -> world?.drag(drag.id, delta, snapshot.room, drag.reelActive)
             DragKind.CREATURE -> {
                 creatures?.dragCreature(drag.id, delta, drag.reelActive)
+                updateTrashAndOrbDropPreview()
                 return
             }
             else -> return
         }
-        accessoryTarget(drag, preview = true)
+        if (drag.type == DragKind.PROP) accessoryTarget(drag, preview = true)
+        updateTrashAndOrbDropPreview()
     }
 
     private fun moveHandle(drag: ActiveDrag, factor: Float) {
@@ -677,7 +828,9 @@ class ChristmasSceneController(private val context: Context) {
             forget(partner)
         }
         Log.i(INPUT_LOG_TAG, "grab_combine ptr=$pointer other=$other")
+        workbench?.setTrashHighlight(false)
         world?.setSnapHighlight(null)
+        world?.hideExternalDropPreview()
         ChristmasRuntime.dispatch(GameCommand.CombineOrbs(id, other, nextOpId()))
     }
 
@@ -705,32 +858,103 @@ class ChristmasSceneController(private val context: Context) {
             DragKind.ORB -> {
                 val bench = workbench ?: return
                 val id = bench.draggedId(pointerId) ?: return
-                if (cancel) return bench.release(pointerId)
-                bench.partnerId(pointerId)?.let { return combine(pointerId, it) }
+                if (cancel) {
+                    bench.release(pointerId)
+                    updateTrashAndOrbDropPreview()
+                    return
+                }
+                val floor = snapshot.room.floorHeight()
+                val ceiling = snapshot.room.ceilingHeight(floor)
+                val releaseWorld = bench.draggedWorldPosition(pointerId)
+                val predicted = bench.predictedOrbDropWorld(pointerId, floor, ceiling)
+                if (isInTrashCaptureZone(drag, predicted?.first)) {
+                    bench.release(pointerId)
+                    updateTrashAndOrbDropPreview()
+                    bench.celebrateTrashDiscard()
+                    audioEngine.play(ChristmasCue.GIFT_OPEN)
+                    ChristmasRuntime.dispatch(GameCommand.DiscardOrb(id))
+                    return
+                }
+                bench.partnerId(pointerId)?.let {
+                    updateTrashAndOrbDropPreview()
+                    return combine(pointerId, it)
+                }
                 val element = bench.draggedElementId(pointerId)
-                val command = if (!bench.outsideRing(pointerId)) null else accessoryTarget(drag, false)
-                    ?: if (element != null && ChristmasRuntime.catalog[element].spatialRole != SpatialRole.INGREDIENT)
-                        GameCommand.DeployOrbToRoom(id) else null
+                val isOutside = predicted?.second == true
+                val targetWorld = predicted?.first ?: releaseWorld
+                val command = if (!isOutside || element == null) null else {
+                    accessoryTarget(drag, false) ?: run {
+                        val def = ChristmasRuntime.catalog[element]
+                        when (def.spatialRole) {
+                            SpatialRole.INGREDIENT -> null
+                            SpatialRole.ROOM_ATMOSPHERE -> GameCommand.DeployOrbToRoom(id, freeSurfaceId = "sky")
+                            else -> if (targetWorld != null) {
+                                val drop = resolveDropSurface(
+                                    targetWorld, def.spatialRole, snapshot.room, roomSpatialManager::sampleSupportHeight,
+                                )
+                                customLaunchOrigin = releaseWorld
+                                GameCommand.DeployOrbToRoom(
+                                    instanceId = id,
+                                    customTarget = drop.position,
+                                    freeSurfaceId = drop.surfaceId,
+                                    freeYawDeg = drop.yawDeg,
+                                )
+                            } else GameCommand.DeployOrbToRoom(id)
+                        }
+                    }
+                }
                 bench.release(pointerId)
-                if (command != null) ChristmasRuntime.dispatch(command)
+                updateTrashAndOrbDropPreview()
+                if (command != null) {
+                    try {
+                        ChristmasRuntime.dispatch(command)
+                    } finally {
+                        customLaunchOrigin = null
+                    }
+                }
             }
             DragKind.PROP -> {
                 val renderer = world ?: return
-                if (cancel) return renderer.cancelDrag(pointerId)
+                if (cancel) {
+                    renderer.cancelDrag(pointerId)
+                    updateTrashAndOrbDropPreview()
+                    return
+                }
+                val propId = renderer.draggedPropId(pointerId)
+                val predicted = renderer.predictDragDropWorld(pointerId, snapshot.room)
+                if (propId != null && isInTrashCaptureZone(drag, predicted)) {
+                    renderer.cancelDrag(pointerId)
+                    updateTrashAndOrbDropPreview()
+                    ChristmasRuntime.dispatch(GameCommand.RemoveProp(propId))
+                    return
+                }
                 val attach = accessoryTarget(drag, false)
                 val (id, drop) = renderer.endDrag(pointerId, snapshot.room) ?: return
+                updateTrashAndOrbDropPreview()
                 val before = snapshot.props
                 ChristmasRuntime.dispatch(attach ?: GameCommand.RelocateProp(id, drop.position, drop.surfaceId,
                     drop.yawDeg, freePlacement = true))
                 if (snapshot.props == before) renderer.snapBack(id)
             }
-            DragKind.CREATURE -> creatures?.releaseCreature(pointerId, cancel)
+            DragKind.CREATURE -> {
+                val sys = creatures ?: return
+                if (!cancel && isInTrashCaptureZone(drag, sys.predictHeldDropWorld(pointerId))) {
+                    val creatureId = sys.cancelGrabForDisposal(pointerId)
+                    updateTrashAndOrbDropPreview()
+                    if (creatureId != null) ChristmasRuntime.dispatch(GameCommand.RemoveCreature(creatureId))
+                    return
+                }
+                sys.releaseCreature(pointerId, cancel)
+                updateTrashAndOrbDropPreview()
+            }
             else -> if (!cancel) moveHandle(drag, 1f)
         }
     }
 
     fun cancelAllDrags() {
         for (drag in frameDrags) onPointerUp(drag.id, cancelled = true)
+        workbench?.setTrashHighlight(false)
+        world?.hideExternalDropPreview()
         left.gate.reset()
         right.gate.reset()
     }
@@ -816,6 +1040,14 @@ class ChristmasSceneController(private val context: Context) {
                 if (!disposed) ChristmasRuntime.dispatch(GameCommand.ConsumeEvents(maxId))
             }
         }
+        if (!next.isDemoMode && next.orbs.size < ORB_LIMIT) {
+            when {
+                changedSession -> pendingRefillTimer = .12f
+                next.orbs.size < previous.orbs.size && next.orbs.size > BASIC_IDS.size -> pendingRefillTimer = .45f
+            }
+        } else if (next.isDemoMode || next.orbs.size >= ORB_LIMIT) {
+            pendingRefillTimer = -1f
+        }
     }
 
     private fun handleEvent(event: GameEvent, previous: AtmosphereState) {
@@ -836,7 +1068,10 @@ class ChristmasSceneController(private val context: Context) {
                     prop.role == SpatialRole.FLOOR_LANDMARK -> ChristmasCue.PLACE_TREE
                     else -> ChristmasCue.PLACE_TABLE
                 })
-                if (event.fromWorkbench) workbench?.let { world?.launch(prop.propId, it.workbenchCenterWorld()) }
+                if (event.fromWorkbench) {
+                    val origin = customLaunchOrigin ?: workbench?.workbenchCenterWorld()
+                    if (origin != null) world?.launch(prop.propId, origin)
+                }
             }
             is GameEvent.PropInteracted -> {
                 audioEngine.play(when (event.elementId) {
@@ -850,7 +1085,18 @@ class ChristmasSceneController(private val context: Context) {
             }
             is GameEvent.CreatureSpawned -> {
                 audioEngine.play(ChristmasCue.CREATURE_CHEER)
-                workbench?.let { creatures?.launch(event.creature.creatureId, it.workbenchCenterWorld()) }
+                val origin = customLaunchOrigin ?: workbench?.workbenchCenterWorld()
+                if (origin != null) creatures?.launch(event.creature.creatureId, origin)
+            }
+            is GameEvent.PropRemoved -> {
+                audioEngine.play(ChristmasCue.GIFT_OPEN)
+                workbench?.celebrateTrashDiscard()
+                world?.emitSparkBurst(event.position.spatial())
+            }
+            is GameEvent.CreatureRemoved -> {
+                audioEngine.play(ChristmasCue.GIFT_OPEN)
+                workbench?.celebrateTrashDiscard()
+                world?.emitSparkBurst(event.position.spatial())
             }
             is GameEvent.CreatureCheered -> {
                 audioEngine.play(ChristmasCue.CREATURE_CHEER)
@@ -1027,10 +1273,44 @@ class ChristmasSceneController(private val context: Context) {
                 drag.lastPinch = pinch
                 if (previous != null && pinch != null) {
                     val d2 = distanceSquared(pinch, previous)
-                    if (d2 in 1e-9f..0.04f) {
-                        moveObject(drag, clampStep(pinch - previous, 0.16f))
+                    if (d2 in 1e-9f..0.05f) {
+                        val gain = if (drag.type == DragKind.ORB) 1.15f else 1.32f
+                        val raw = Vector3(
+                            (pinch.x - previous.x) * gain,
+                            (pinch.y - previous.y) * 1.12f,
+                            (pinch.z - previous.z) * gain,
+                        )
+                        moveObject(drag, clampStep(raw, 0.20f))
                     }
                 }
+            }
+        }
+        if (inputEnabled) {
+            if (pendingRefillTimer >= 0f) {
+                pendingRefillTimer -= dt
+                if (pendingRefillTimer <= 0f) {
+                    pendingRefillTimer = -1f
+                    if (snapshot.orbs.size < ORB_LIMIT) {
+                        ChristmasRuntime.dispatch(
+                            GameCommand.CycleWorkbenchOrbs(
+                                lockedInstanceIds = workbench?.lockedOrbIds().orEmpty(),
+                                fillOnly = true,
+                                seed = SystemClock.uptimeMillis() xor (++carouselCycleSeed),
+                            )
+                        )
+                    }
+                }
+            }
+            carouselCycleTimer += dt
+            if (carouselCycleTimer >= CAROUSEL_CYCLE_INTERVAL_SEC) {
+                carouselCycleTimer = 0f
+                ChristmasRuntime.dispatch(
+                    GameCommand.CycleWorkbenchOrbs(
+                        lockedInstanceIds = workbench?.lockedOrbIds().orEmpty(),
+                        replaceCount = 2,
+                        seed = SystemClock.uptimeMillis() xor (++carouselCycleSeed),
+                    )
+                )
             }
         }
     }
@@ -1246,6 +1526,7 @@ class ChristmasSceneController(private val context: Context) {
         const val HAND_RIGHT_POINTER_ID = -102L
         private const val INPUT_LOG_TAG = "ChristmasInput"
         private const val PREWARM_STARTUP_DELAY_MS = 400L
+        private const val CAROUSEL_CYCLE_INTERVAL_SEC = 9.5f
 
         // Prioritize only starter orbs + early core props; rare/late props load cleanly on demand.
         val PREWARM_MODELS = listOf(

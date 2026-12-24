@@ -38,6 +38,7 @@ import com.genesislab.christmas.core.model.GameCommand
 import com.genesislab.christmas.core.model.GameEvent
 import com.genesislab.christmas.core.model.GameSnapshot
 import com.genesislab.christmas.core.model.SpatialRole
+import com.genesislab.christmas.core.model.isSingletonRoomElement
 import com.genesislab.christmas.core.xr.isGrabAllowedInteraction
 import com.genesislab.christmas.platform.SpatialApplication
 import com.genesislab.christmas.spatial.ChristmasSceneController
@@ -566,11 +567,12 @@ private fun RowScope.ReactorStatus(
                 feedback.placedInRoom && feedback.isFirstDiscovery -> "新发现并已入房 ✦"
                 feedback.placedInRoom -> "已放入房间 ✓"
                 feedback.role == SpatialRole.INGREDIENT -> "素材已合成 ✓"
-                else -> "合成成功 · 房间暂无空位"
+                isSingletonRoomElement(feedback.resultId, feedback.role) -> "已在房间中（唯一摆件）✓"
+                else -> "合成成功 · 房间已满"
             }
             "${catalog[feedback.resultId].nameZh} · $praise"
         }
-        else -> "可拖动物品挪位 · 抓起动物抛飞 · 拖帽子/袜子装扮"
+        else -> "转盘自动轮换 · 拖球入房摆放 · 拖入右侧回收桶丢弃"
     }
     val tint = when {
         panelSlotA != null -> ChristmasPalette.Mint

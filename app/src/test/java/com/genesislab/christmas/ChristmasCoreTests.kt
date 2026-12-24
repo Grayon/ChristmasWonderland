@@ -171,10 +171,32 @@ class ChristmasCoreTests {
         val fire = store.craft("flame", "flame").props.last()
         assertEquals(34f, fire.yawDeg)
         assertEquals(Vec3(-2.12f, 0f, -3.25f), fire.position)
+        // Duplicate landmark synthesis celebrates the existing singleton instead of spawning clutter.
+        assertEquals(2, store.craft("flame", "flame").props.size)
+        assertEquals(2, store.craft("pine", "pine").props.size)
+
         store.craft("snow", "snow")
-        repeat(12) { store.dispatch(DeployElementFromCodex("snowman")) }
+        // Duplicate creature deployments cheer the existing snowman rather than cloning it.
+        repeat(3) { store.dispatch(DeployElementFromCodex("snowman")) }
+        assertEquals(1, store.snapshot.creatures.count { it.elementId == "snowman" })
+        assertEquals(3, store.snapshot.creatures.single().cheerCount)
+
+        // Unlock and place all 6 distinct creature species and verify floor/landmark/workbench clearance.
+        store.craft("snow", "pine") // penguin
+        store.craft("flame", "starlight") // bell
+        store.craft("bell", "snow") // reindeer
+        store.craft("snow", "starlight") // ice_crystal
+        store.craft("ice_crystal", "flame") // arctic_fox
+        store.craft("snow", "flame") // cocoa
+        store.craft("cocoa", "flame") // sugar
+        store.craft("sugar", "flame") // gingerbread
+        store.craft("gingerbread", "starlight") // gingerbread_man
+        store.craft("starlight", "starlight") // magic_dust
+        store.craft("magic_dust", "pine") // christmas_elf
+
         val creatures = store.snapshot.creatures
-        assertEquals(CREATURE_LIMIT, creatures.size)
+        assertEquals(6, creatures.size)
+        assertEquals(6, creatures.map { it.elementId }.distinct().size)
         val firstFive = creatures.take(5).map { it.homePosition.x }
         assertTrue(firstFive.max() - firstFive.min() >= 2.5f)
         val floor = room.surfaces.single { it.category == FLOOR }
@@ -193,7 +215,7 @@ class ChristmasCoreTests {
             assertTrue(c.homePosition.distanceTo(lit.position) >= .89f)
             assertTrue(c.homePosition.distanceTo(fire.position) >= .74f)
         }
-        assertEquals(1, store.dispatch(CheerCreature(creatures.first().creatureId)).creatures.first().cheerCount)
+        assertEquals(4, store.dispatch(CheerCreature(creatures.first().creatureId)).creatures.first().cheerCount)
     }
 
     @Test fun sleighPlacedFirstLeavesRoomForTheTreeAndItsUpgrade() {

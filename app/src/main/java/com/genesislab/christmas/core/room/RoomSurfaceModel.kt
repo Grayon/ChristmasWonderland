@@ -580,7 +580,10 @@ object RoomPlacementDirector {
         val (visMinX, visMaxX) = if (right - left >= 1f) left to right else eff.minX to eff.maxX
         val visMinZ = maxOf(eff.minZ, LIVING_FAR_Z)
         val visMaxZ = minOf(eff.maxZ, LIVING_NEAR_Z)
-        if (landmark && visMaxZ < visMinZ) return null
+        if (visMaxZ < visMinZ) {
+            val margin = if (landmark) LANDMARK_MARGIN else FLOOR_MARGIN
+            return inset(raw, eff, margin).takeIf { it.minX <= it.maxX && it.minZ <= it.maxZ }
+        }
 
         // Relax padding on small patches, never the plane margin or workbench clearance.
         val bounds = if (landmark) {
@@ -613,6 +616,8 @@ object RoomPlacementDirector {
             )
         }
         return bounds.takeIf { it.minX <= it.maxX && it.minZ <= it.maxZ }
+            ?: inset(raw, eff, if (landmark) LANDMARK_MARGIN else FLOOR_MARGIN)
+                .takeIf { it.minX <= it.maxX && it.minZ <= it.maxZ }
     }
 
     private val floorDisplayAnchors = listOf(
@@ -661,6 +666,16 @@ object RoomPlacementDirector {
     private fun FloorBounds.landmarkAnchor(id: String): Pair<Float, Float> {
         val span = maxX - minX
         val center = (minX + maxX) * .5f
+        if (minZ > LIVING_NEAR_Z) {
+            val farZ = if (abs(maxZ) >= abs(minZ)) (maxZ - .22f).coerceAtLeast(minZ)
+                else (minZ + .22f).coerceAtMost(maxZ)
+            val nearShift = if (farZ >= 0f) -.35f else .35f
+            return when (id) {
+                "fireplace" -> (if (span < 4.2f) minX else center - 1.85f) to farZ
+                "santa_sleigh" -> center to (farZ + nearShift).coerceIn(minZ, maxZ)
+                else -> (if (span < 4.2f) maxX else center + 1.85f) to farZ
+            }
+        }
         if (grand) {
             val shift = when {
                 span < 4.45f -> center + .025f

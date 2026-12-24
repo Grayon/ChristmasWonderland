@@ -107,6 +107,15 @@ internal class FloorCreatureSystem(
 
     fun draggedPosition(pointerId: Long) = heldActors[pointerId]?.let { Vector3(it.x, it.baseY, it.z) }
 
+    fun visualHeightOf(creatureId: Long): Float? = actors.find { it.state.creatureId == creatureId }?.height
+
+    fun predictHeldDropWorld(pointerId: Long): Vector3? = heldActors[pointerId]?.predictDropWorld()
+
+    fun cancelGrabForDisposal(pointerId: Long): Long? {
+        val actor = heldActors.remove(pointerId) ?: return null
+        return actor.state.creatureId
+    }
+
     fun dragCreature(pointerId: Long, delta: Vector3, reeling: Boolean = false) {
         heldActors[pointerId]?.drag(delta, reeling)
     }
@@ -917,6 +926,27 @@ internal class FloorCreatureSystem(
         }
 
         private fun throwSpeed() = sqrt(throwVx * throwVx + throwVy * throwVy + throwVz * throwVz)
+
+        fun predictDropWorld(): Vector3 {
+            val now = SystemClock.uptimeMillis()
+            val fresh = now - lastDragUptimeMs <= 240L
+            val curSpeed = throwSpeed()
+            val peakSpeed = sqrt(peakThrowVx * peakThrowVx + peakThrowVy * peakThrowVy + peakThrowVz * peakThrowVz)
+            val usePeak = now - peakThrowUptimeMs <= 160L && peakSpeed > curSpeed
+            val vx = if (usePeak) peakThrowVx else throwVx
+            val vy = if (usePeak) peakThrowVy else throwVy
+            val vz = if (usePeak) peakThrowVz else throwVz
+            val speed = if (usePeak) peakSpeed else curSpeed
+            if (fresh && speed >= .45f) {
+                val flightTime = (.34f + speed * .12f).coerceIn(.32f, .80f)
+                return Vector3(
+                    (holdX + vx * flightTime).coerceIn(airX.min, airX.max),
+                    (holdY + vy * flightTime * .35f).coerceIn(state.floorY, state.floorY + 2f),
+                    (holdZ + vz * flightTime).coerceIn(airZ.min, airZ.max),
+                )
+            }
+            return Vector3(holdX, holdY, holdZ)
+        }
 
         fun release(cancelled: Boolean) {
             if (cancelled) {

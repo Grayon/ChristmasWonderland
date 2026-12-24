@@ -49,9 +49,75 @@ internal class RoomWorldRenderer(
     private val draggedProps = LinkedHashMap<Long, Prop>()
     private var lastRoom: RoomSnapshot? = null
     private var moveOrder = 0L
+    private var externalPreviewActive = false
     fun draggedPropId(pointerId: Long) = draggedProps[pointerId]?.data?.propId
     fun draggedElementId(pointerId: Long) = draggedProps[pointerId]?.data?.elementId
     fun draggedPosition(pointerId: Long) = draggedProps[pointerId]?.location
+
+    /** Returns (visualSpanMeters, visualHeightMeters, isBottomPivot) for size-aware gaze pull framing. */
+    fun visualMetrics(propId: Long): Triple<Float, Float, Boolean>? {
+        val prop = props.find { it.data.propId == propId } ?: return null
+        return Triple(prop.size.span * prop.scale, prop.size.h * prop.scale, prop.size.pivot == Pivot.BOTTOM_CENTER)
+    }
+
+    fun previewExternalDrop(worldPos: Vector3, role: SpatialRole, room: RoomSnapshot, modelName: String? = null) {
+        if (role == SpatialRole.INGREDIENT || role == SpatialRole.ROOM_ATMOSPHERE) {
+            hideExternalDropPreview()
+            return
+        }
+        externalPreviewActive = true
+        if (!reticleVisible) {
+            reticleVisible = true
+            reticle.enabled = true
+        }
+        val drop = resolveDropSurface(worldPos, role, room, meshSampler)
+        val p = drop.position
+        val w = modelName?.let { modelSizes[it]?.w } ?: .36f
+        val scale = (w / .36f).coerceIn(.55f, 2.2f)
+        reticlePose.setScaleVector(Vector3(scale, scale, scale))
+        if (role == SpatialRole.WALL_DECOR) {
+            val yaw = if (drop.yawDeg.isFinite()) drop.yawDeg else 0f
+            reticlePose.setEulerAngles(EulerAngles(90f, yaw, 0f))
+            reticlePose.setPosition(p.spatial())
+        } else {
+            reticlePose.setQuaternion(Poses.yaw(0f))
+            reticlePose.setPosition(Vector3(p.x, p.y + .014f, p.z))
+        }
+    }
+
+    fun hideExternalDropPreview() {
+        if (!externalPreviewActive) return
+        externalPreviewActive = false
+        if (draggedProps.isEmpty() && reticleVisible) {
+            reticleVisible = false
+            reticle.enabled = false
+        }
+    }
+
+    fun predictDragDropWorld(pointerId: Long, room: RoomSnapshot): Vector3? {
+        val prop = draggedProps[pointerId] ?: return null
+        val now = SystemClock.uptimeMillis()
+        val curSpeed = sqrt(prop.throwVx * prop.throwVx + prop.throwVy * prop.throwVy + prop.throwVz * prop.throwVz)
+        val peakSpeed = sqrt(prop.peakVx * prop.peakVx + prop.peakVy * prop.peakVy + prop.peakVz * prop.peakVz)
+        val usePeak = now - prop.peakTimeMs <= 160L && peakSpeed > curSpeed
+        val vx = if (usePeak) prop.peakVx else prop.throwVx
+        val vy = if (usePeak) prop.peakVy else prop.throwVy
+        val vz = if (usePeak) prop.peakVz else prop.throwVz
+        val speed = if (usePeak) peakSpeed else curSpeed
+        val fresh = now - prop.lastDragMs <= 240L
+        val loc = prop.location
+        if (fresh && speed >= .55f) {
+            val flightTime = (.38f + speed * .12f).coerceIn(.35f, .85f)
+            val floor = room.floorHeight()
+            val ceiling = room.ceilingHeight(floor)
+            return Vector3(
+                (loc.x + vx * flightTime).coerceIn(-6.5f, 6.5f),
+                (loc.y + vy * flightTime * .35f).coerceIn(floor, ceiling - .15f),
+                (loc.z + vz * flightTime).coerceIn(-6.5f, 6.5f),
+            )
+        }
+        return loc
+    }
 
     fun probe(probe: TargetProbe) {
         val reach = if (probe.gaze) .22f else .16f

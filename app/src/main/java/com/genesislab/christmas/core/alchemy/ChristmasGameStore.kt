@@ -6,9 +6,12 @@ import com.genesislab.christmas.core.model.GameEvent.*
 import com.genesislab.christmas.core.model.SpatialRole.*
 import com.genesislab.christmas.core.persistence.ChristmasSaveRepo
 import com.genesislab.christmas.core.persistence.DebouncedSaveDispatcher
+import com.genesislab.christmas.core.room.PlacementResult
 import com.genesislab.christmas.core.room.RoomPlacementDirector
 import com.genesislab.christmas.core.room.RoomSurfaceModel
+import com.genesislab.christmas.core.room.floorHeight
 import com.genesislab.christmas.core.room.reprojectFrom
+import com.genesislab.christmas.core.room.resolveFreeDrop
 import java.util.Collections
 import java.util.concurrent.Executor
 import kotlin.math.cos
@@ -94,6 +97,7 @@ class ChristmasGameStore(
                     }
                 } else if (command !is UpdateRoomSnapshot &&
                     command !is InteractProp && command !is CheerCreature &&
+                    command !is CycleWorkbenchOrbs &&
                     (before.orbs != committed.orbs || before.history != committed.history ||
                         before.props != committed.props || before.creatures != committed.creatures ||
                         before.attachments != committed.attachments ||
@@ -177,16 +181,16 @@ class ChristmasGameStore(
             combine(s, command.firstInstanceId, command.secondInstanceId)
         } else s
         is CombineElements -> combineElements(s, command)
-        is DeployOrbToRoom -> s.orbs.find { it.instanceId == command.instanceId }?.let { orb ->
-            val role = catalog[orb.elementId].spatialRole
-            if (role == INGREDIENT || !accepts(role, orb.elementId, command.targetCategory)) s
-            else deploy(s, orb.elementId, true, command.customTarget, command.targetCategory)
-        } ?: s
+        is DeployOrbToRoom -> deployOrbFromWorkbench(s, command)
         is DeployElementFromCodex -> when {
             command.elementId !in s.discoveredIds -> s
             catalog[command.elementId].spatialRole == INGREDIENT -> spawn(s, command.elementId)
             else -> deploy(s, command.elementId, false)
         }
+        is RemoveProp -> removeProp(s, command.propId)
+        is RemoveCreature -> removeCreature(s, command.creatureId)
+        is DiscardOrb -> discardOrb(s, command.instanceId)
+        is CycleWorkbenchOrbs -> cycleWorkbenchOrbs(s, command)
         is InteractProp -> s.props.find { it.propId == command.propId }?.let { p ->
             s.copy(props = s.props.map { if (it == p) p.copy(interactionCount = p.interactionCount + 1) else it })
                 .emit(PropInteracted(p.propId, p.elementId, p.position, ++eventId))
@@ -300,6 +304,144 @@ class ChristmasGameStore(
         else -> false
     }
 
+    private fun deployOrbFromWorkbench(s: GameSnapshot, cmd: DeployOrbToRoom): GameSnapshot {
+        val orb = s.orbs.find { it.instanceId == cmd.instanceId } ?: return s
+        val id = orb.elementId
+        val role = catalog[id].spatialRole
+        if (role == INGREDIENT || !accepts(role, id, cmd.targetCategory)) return s
+        val consumeExtraSlot = cmd.freeSurfaceId != null && orb.slotIndex >= BASIC_IDS.size
+        fun GameSnapshot.consumeDraggedOrb(): GameSnapshot {
+            if (!consumeExtraSlot) return this
+            return copy(
+                orbs = orbs.filterNot { it.instanceId == orb.instanceId },
+                selectedOrbId = selectedOrbId?.takeUnless { it == orb.instanceId },
+            )
+        }
+        if (role == ROOM_ATMOSPHERE) {
+            return activate(s.consumeDraggedOrb(), id)
+        }
+        if (cmd.freeSurfaceId != null && cmd.customTarget != null && cmd.customTarget.isFinite()) {
+            val base = s.consumeDraggedOrb()
+            return deployFreeFromWorkbench(base, id, cmd.customTarget, cmd.freeSurfaceId, cmd.freeYawDeg)
+        }
+        return deploy(s, id, true, cmd.customTarget, cmd.targetCategory)
+    }
+
+    private fun defaultLandmarkYaw(id: String): Float = when (id) {
+        "xmas_tree", "glowing_tree" -> -26f
+        "fireplace" -> 34f
+        "santa_sleigh" -> -32f
+        else -> 0f
+    }
+
+    private fun deployFreeFromWorkbench(
+        s: GameSnapshot, id: String, target: Vec3, surfaceId: String, freeYawDeg: Float,
+    ): GameSnapshot {
+        val p = Vec3(target.x.coerceIn(-7.5f, 7.5f), target.y.coerceIn(-1f, 4f), target.z.coerceIn(-7.5f, 7.5f))
+        val def = catalog[id]
+        val role = def.spatialRole
+        if (role == FLOOR_CREATURE) {
+            val existing = s.creatures.firstOrNull { sameSingletonGroup(it.elementId, id, role) }
+            if (existing != null) {
+                return relocateCreature(s, RelocateCreature(existing.creatureId, p, tossed = true, freeDrop = true))
+            }
+            if (s.creatures.size >= CREATURE_LIMIT) return s
+            val floorY = s.room.floorHeight()
+            val creature = RoomCreatureState(
+                creatureId = ++instanceId,
+                elementId = id,
+                surfaceId = "floor_free",
+                homePosition = Vec3(p.x, floorY, p.z),
+                floorY = floorY,
+                patrolMinX = (p.x - 1.35f).coerceIn(-7.5f, 7.5f),
+                patrolMaxX = (p.x + 1.35f).coerceIn(-7.5f, 7.5f),
+                patrolMinZ = (p.z - 1.15f).coerceIn(-7.5f, 7.5f),
+                patrolMaxZ = (p.z + 1.15f).coerceIn(-7.5f, 7.5f),
+            )
+            return s.copy(creatures = s.creatures + creature).emit(CreatureSpawned(creature, ++eventId)).advance(2)
+        }
+        val existingSingleton = if (isSingletonRoomElement(id, role)) {
+            s.props.firstOrNull { sameSingletonGroup(it.elementId, id, role) }
+        } else null
+        if (existingSingleton != null) {
+            val upgraded = if (id == "glowing_tree" && existingSingleton.elementId == "xmas_tree") {
+                existingSingleton.copy(elementId = id, scale = def.targetScale)
+            } else existingSingleton
+            val withUpgrade = if (upgraded == existingSingleton) s else {
+                s.copy(props = s.props.map { if (it.propId == existingSingleton.propId) upgraded else it })
+            }
+            val yaw = if (freeYawDeg.isFinite()) freeYawDeg else upgraded.yawDeg
+            val moved = relocate(
+                withUpgrade,
+                RelocateProp(upgraded.propId, p, surfaceId.ifBlank { "floor_free" }, yaw, freePlacement = true),
+            )
+            return if (id == "glowing_tree") {
+                moved.changeAtmosphere(id, moved.atmosphere.copy(warmLightsActive = true))
+            } else moved
+        }
+        if (s.props.size >= PROP_LIMIT) return s
+        val resolvedSurface = surfaceId.ifBlank { if (role == WALL_DECOR) "wall_front" else "floor_free" }
+        val yaw = when {
+            freeYawDeg.isFinite() -> freeYawDeg
+            role == FLOOR_LANDMARK -> defaultLandmarkYaw(id)
+            else -> 0f
+        }
+        val prop = PlacedRoomProp(
+            propId = ++instanceId,
+            elementId = id,
+            role = role,
+            surfaceId = resolvedSurface,
+            position = p,
+            yawDeg = yaw,
+            scale = def.targetScale,
+            createdRevision = s.revision + 1,
+        )
+        val placed = s.copy(props = s.props + prop)
+            .emit(PropPlaced(prop, true, ++eventId))
+            .advance(if (role == TABLE_PROP) 1 else 3)
+        return if (id == "glowing_tree" || id == "fairy_lights") {
+            placed.changeAtmosphere(id, placed.atmosphere.copy(warmLightsActive = true))
+        } else placed
+    }
+
+    private fun fallbackEmergencySlot(s: GameSnapshot, role: SpatialRole, id: String, target: Vec3?): PlacementResult {
+        val floor = s.room.floorHeight()
+        val spreadIndex = s.props.size + s.creatures.size
+        val defaultSpot = when (role) {
+            FLOOR_LANDMARK -> when (id) {
+                "fireplace" -> Vec3(-1.55f, floor, -2.35f)
+                "santa_sleigh" -> Vec3(0.45f, floor, -2.15f)
+                else -> Vec3(1.55f, floor, -2.35f)
+            }
+            FLOOR_CREATURE -> {
+                val angle = (spreadIndex % 6) * (Math.PI / 3.0)
+                Vec3((1.15f * sin(angle)).toFloat(), floor, -2.15f - (0.45f * cos(angle)).toFloat())
+            }
+            WALL_DECOR -> Vec3(((spreadIndex % 5) - 2) * 0.55f, floor + 1.52f, -2.85f)
+            else -> {
+                val col = (spreadIndex % 5) - 2
+                Vec3(col * 0.28f, floor + 0.48f, -2.05f)
+            }
+        }
+        val drop = s.room.resolveFreeDrop(target ?: defaultSpot, role, null)
+        val yaw = when {
+            drop.yawDeg.isFinite() -> drop.yawDeg
+            role == FLOOR_LANDMARK -> defaultLandmarkYaw(id)
+            else -> 0f
+        }
+        val pos = drop.position
+        return PlacementResult(
+            surfaceId = drop.surfaceId.ifBlank { "floor_free" },
+            position = pos,
+            yawDeg = yaw,
+            boundsMinX = (pos.x - 1.35f).coerceIn(-7.5f, 7.5f),
+            boundsMaxX = (pos.x + 1.35f).coerceIn(-7.5f, 7.5f),
+            boundsMinZ = (pos.z - 1.15f).coerceIn(-7.5f, 7.5f),
+            boundsMaxZ = (pos.z + 1.15f).coerceIn(-7.5f, 7.5f),
+            floorY = floor,
+        )
+    }
+
     private fun deploy(
         s: GameSnapshot, id: String, fromWorkbench: Boolean, target: Vec3? = null, category: SurfaceCategory? = null,
     ): GameSnapshot {
@@ -307,6 +449,34 @@ class ChristmasGameStore(
         val role = def.spatialRole
         if (role == INGREDIENT) return s
         if (role == ROOM_ATMOSPHERE) return activate(s, id)
+        if (role == FLOOR_CREATURE) {
+            val existingCreature = s.creatures.firstOrNull { sameSingletonGroup(it.elementId, id, role) }
+            if (existingCreature != null) {
+                return if (target != null && target.isFinite()) {
+                    relocateCreature(s, RelocateCreature(existingCreature.creatureId, target, tossed = false, freeDrop = true))
+                } else {
+                    s.copy(creatures = s.creatures.map {
+                        if (it.creatureId == existingCreature.creatureId) it.copy(cheerCount = it.cheerCount + 1) else it
+                    }).emit(CreatureCheered(existingCreature.creatureId, existingCreature.elementId, ++eventId))
+                }
+            }
+        } else if (isSingletonRoomElement(id, role)) {
+            val existingLandmark = s.props.firstOrNull { sameSingletonGroup(it.elementId, id, role) }
+            if (existingLandmark != null && !(id == "glowing_tree" && existingLandmark.elementId == "xmas_tree")) {
+                return if (target != null && target.isFinite()) {
+                    relocate(s, RelocateProp(existingLandmark.propId, target, freePlacement = true))
+                } else {
+                    val cheered = s.copy(props = s.props.map {
+                        if (it.propId == existingLandmark.propId) {
+                            it.copy(interactionCount = it.interactionCount + 1)
+                        } else it
+                    }).emit(PropInteracted(existingLandmark.propId, existingLandmark.elementId, existingLandmark.position, ++eventId))
+                    if (id == "glowing_tree") {
+                        cheered.changeAtmosphere(id, cheered.atmosphere.copy(warmLightsActive = true))
+                    } else cheered
+                }
+            }
+        }
         val room = if (category == null) s.room else s.room.copy(
             surfaces = s.room.surfaces.filter { it.category == category || it.category == SurfaceCategory.OBSTACLE }
         )
@@ -314,7 +484,10 @@ class ChristmasGameStore(
         val retry = if (!initial.available && role == FLOOR_LANDMARK && target == null && s.creatures.isNotEmpty()) {
             RoomPlacementDirector.makeRoomForLandmark(id, room, s.props, s.creatures)
         } else null
-        val slot = retry?.first ?: initial
+        val candidate = retry?.first ?: initial
+        val slot = if (!candidate.available && category == null && (target == null || target.isFinite())) {
+            fallbackEmergencySlot(s, role, id, target)
+        } else candidate
         if (!slot.available || category != null && room.surfaces.none { it.id == slot.surfaceId }) return s
         if (role == FLOOR_CREATURE) {
             if (s.creatures.size >= CREATURE_LIMIT) return s
@@ -334,6 +507,119 @@ class ChristmasGameStore(
         return if (id == "glowing_tree" || id == "fairy_lights") {
             placed.changeAtmosphere(id, placed.atmosphere.copy(warmLightsActive = true))
         } else placed
+    }
+
+    private fun removeProp(s: GameSnapshot, propId: Long): GameSnapshot {
+        val prop = s.props.find { it.propId == propId } ?: return s
+        val hostKey = propId.toString()
+        return s.copy(
+            props = s.props.filterNot { it.propId == propId },
+            attachments = s.attachments.filterNot { it.hostType == AccessoryHostType.PROP && it.hostId == hostKey },
+        ).emit(PropRemoved(prop.propId, prop.elementId, prop.position, ++eventId))
+    }
+
+    private fun removeCreature(s: GameSnapshot, creatureId: Long): GameSnapshot {
+        val creature = s.creatures.find { it.creatureId == creatureId } ?: return s
+        val hostKey = creatureId.toString()
+        return s.copy(
+            creatures = s.creatures.filterNot { it.creatureId == creatureId },
+            attachments = s.attachments.filterNot { it.hostType == AccessoryHostType.CREATURE && it.hostId == hostKey },
+        ).emit(CreatureRemoved(creature.creatureId, creature.elementId, creature.homePosition, ++eventId))
+    }
+
+    private fun discardOrb(s: GameSnapshot, orbInstanceId: Long): GameSnapshot {
+        val orb = s.orbs.find { it.instanceId == orbInstanceId } ?: return s
+        if (orb.slotIndex < BASIC_IDS.size) {
+            return if (s.selectedOrbId == orbInstanceId) s.copy(selectedOrbId = null) else s
+        }
+        return s.copy(
+            orbs = s.orbs.filterNot { it.instanceId == orbInstanceId },
+            selectedOrbId = s.selectedOrbId?.takeUnless { it == orbInstanceId },
+        )
+    }
+
+    private fun cycleWorkbenchOrbs(s: GameSnapshot, cmd: CycleWorkbenchOrbs): GameSnapshot {
+        if (s.isDemoMode) return s
+        val discovered = s.discoveredIds.toList().sorted()
+        if (discovered.isEmpty()) return s
+        val selfPairable = discovered.filter { catalog.lookup(it, it) != null }
+        val activeRecipeInputs = buildSet {
+            for (r in catalog.recipes) {
+                if (r.result !in s.discoveredIds && r.a in s.discoveredIds && r.b in s.discoveredIds) {
+                    add(r.a)
+                    add(r.b)
+                }
+            }
+        }
+        // Build weighted candidate list deterministically so self-pairs & uncrafted ingredients appear often,
+        // while all discovered elements also rotate through the turntable.
+        val weightedPool = ArrayList<String>(discovered.size * 3)
+        for (id in discovered) {
+            weightedPool.add(id)
+            if (id in activeRecipeInputs) weightedPool.add(id)
+            if (id in selfPairable) weightedPool.add(id)
+        }
+        var stateSeed = cmd.seed xor (s.revision * 0x9E3779B97F4A7C15UL.toLong()) xor 0x5BD1E995L
+        if (stateSeed == 0L) stateSeed = 0x5BD1E995L
+        fun nextIndex(bound: Int): Int {
+            stateSeed = stateSeed xor (stateSeed shl 13)
+            stateSeed = stateSeed xor (stateSeed ushr 7)
+            stateSeed = stateSeed xor (stateSeed shl 17)
+            if (stateSeed == 0L) stateSeed = 0x5BD1E995L
+            return ((stateSeed ushr 1) % bound.toLong()).toInt()
+        }
+
+        val currentBySlot = s.orbs.associateBy { it.slotIndex }.toMutableMap()
+        fun pickNextElement(excludeId: String? = null): String {
+            // Prioritize giving self-pairable elements (snow, pine, flame, starlight, gingerbread) a 2nd copy
+            // if fewer than 2 self-pair pairs are currently available on the carousel.
+            val counts = HashMap<String, Int>()
+            for (orb in currentBySlot.values) counts[orb.elementId] = (counts[orb.elementId] ?: 0) + 1
+            val missingSelfPairs = selfPairable.filter { (counts[it] ?: 0) < 2 && it != excludeId }
+            val activePairs = selfPairable.count { (counts[it] ?: 0) >= 2 }
+            if (missingSelfPairs.isNotEmpty() && (activePairs < 2 || nextIndex(100) < 55)) {
+                return missingSelfPairs[nextIndex(missingSelfPairs.size)]
+            }
+            if (weightedPool.size == 1) return weightedPool[0]
+            repeat(6) {
+                val pick = weightedPool[nextIndex(weightedPool.size)]
+                if (pick != excludeId || discovered.size <= 1) return pick
+            }
+            return weightedPool[nextIndex(weightedPool.size)]
+        }
+
+        var mutated = false
+        for (slot in BASIC_IDS.size until ORB_LIMIT) {
+            if (slot !in currentBySlot) {
+                val picked = pickNextElement()
+                currentBySlot[slot] = OrbInstance(++instanceId, picked, slot)
+                mutated = true
+            }
+        }
+
+        if (!cmd.fillOnly && cmd.replaceCount > 0) {
+            val locked = cmd.lockedInstanceIds + listOfNotNull(s.selectedOrbId)
+            val eligibleSlots = (BASIC_IDS.size until ORB_LIMIT).filter { slot ->
+                val orb = currentBySlot[slot]
+                orb != null && orb.instanceId !in locked
+            }.toMutableList()
+            val toReplace = minOf(cmd.replaceCount, eligibleSlots.size)
+            repeat(toReplace) {
+                if (eligibleSlots.isEmpty()) return@repeat
+                val pickIdx = nextIndex(eligibleSlots.size)
+                val slot = eligibleSlots.removeAt(pickIdx)
+                val old = currentBySlot[slot] ?: return@repeat
+                val nextElem = pickNextElement(excludeId = old.elementId)
+                if (nextElem != old.elementId || discovered.size == 1) {
+                    currentBySlot[slot] = OrbInstance(++instanceId, nextElem, slot)
+                    mutated = true
+                }
+            }
+        }
+
+        if (!mutated) return s
+        val ordered = (0 until ORB_LIMIT).mapNotNull { currentBySlot[it] }
+        return s.copy(orbs = ordered)
     }
 
     private fun relocate(s: GameSnapshot, cmd: RelocateProp): GameSnapshot {
@@ -532,9 +818,9 @@ class ChristmasGameStore(
     companion object {
         private val RING_CENTER = Vec3(0f, 1.20f, -.98f)
 
-        /** Stage-space rest positions on the 38 cm ring, shared with the workbench renderer. */
+        /** Stage-space rest positions on the 38 cm ring, shared with the workbench store contract. */
         fun orbPosition(slotIndex: Int): Vec3 {
-            val angle = (slotIndex % 4 * 2 + slotIndex / 4) * Math.PI / 4
+            val angle = 2.0 * Math.PI * ((slotIndex % ORB_LIMIT + ORB_LIMIT) % ORB_LIMIT) / ORB_LIMIT
             return Vec3(.19f * sin(angle).toFloat(), 1.20f, -.98f - .19f * cos(angle).toFloat())
         }
     }

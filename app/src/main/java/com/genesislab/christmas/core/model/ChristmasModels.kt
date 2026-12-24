@@ -2,15 +2,26 @@ package com.genesislab.christmas.core.model
 
 import kotlin.math.sqrt
 
-const val ORB_LIMIT = 8
+const val ORB_LIMIT = 10
 const val PROP_LIMIT = 28
 const val CREATURE_LIMIT = 10
 const val HISTORY_LIMIT = 20
 const val ATTACHMENT_LIMIT = 32
 val BASIC_IDS = listOf("snow", "pine", "flame", "starlight")
 val ACCESSORY_IDS = setOf("santa_hat", "stockings", "bell", "ribbon")
+val TREE_LANDMARK_IDS = setOf("xmas_tree", "glowing_tree")
 
 fun isAccessoryElement(id: String) = id in ACCESSORY_IDS
+
+fun isSingletonRoomElement(id: String, role: SpatialRole): Boolean =
+    role == SpatialRole.FLOOR_LANDMARK || role == SpatialRole.FLOOR_CREATURE
+
+fun sameSingletonGroup(existingElementId: String, candidateElementId: String, role: SpatialRole): Boolean = when (role) {
+    SpatialRole.FLOOR_LANDMARK -> existingElementId == candidateElementId ||
+        (existingElementId in TREE_LANDMARK_IDS && candidateElementId in TREE_LANDMARK_IDS)
+    SpatialRole.FLOOR_CREATURE -> existingElementId == candidateElementId
+    else -> false
+}
 
 enum class ElementCategory { BASIC, MATERIAL, TABLE_GIFT, CREATURE, LANDMARK_WALL, WONDERLAND }
 enum class SpatialRole { INGREDIENT, TABLE_PROP, FLOOR_CREATURE, FLOOR_LANDMARK, WALL_DECOR, ROOM_ATMOSPHERE }
@@ -186,6 +197,12 @@ sealed interface GameEvent {
     ) : GameEvent
     data class CreatureSpawned(val creature: RoomCreatureState, override val eventId: Long = 0) : GameEvent
     data class CreatureCheered(val creatureId: Long, val elementId: String, override val eventId: Long = 0) : GameEvent
+    data class PropRemoved(
+        val propId: Long, val elementId: String, val position: Vec3, override val eventId: Long = 0,
+    ) : GameEvent
+    data class CreatureRemoved(
+        val creatureId: Long, val elementId: String, val position: Vec3, override val eventId: Long = 0,
+    ) : GameEvent
     data class AtmosphereChanged(
         val elementId: String, val atmosphere: AtmosphereState, override val eventId: Long = 0,
     ) : GameEvent
@@ -206,9 +223,22 @@ sealed interface GameCommand {
         val operationId: Long,
     ) : GameCommand
     data class DeployOrbToRoom(
-        val instanceId: Long, val customTarget: Vec3? = null, val targetCategory: SurfaceCategory? = null,
+        val instanceId: Long,
+        val customTarget: Vec3? = null,
+        val targetCategory: SurfaceCategory? = null,
+        val freeSurfaceId: String? = null,
+        val freeYawDeg: Float = Float.NaN,
     ) : GameCommand
     data class DeployElementFromCodex(val elementId: String) : GameCommand
+    data class RemoveProp(val propId: Long) : GameCommand
+    data class RemoveCreature(val creatureId: Long) : GameCommand
+    data class DiscardOrb(val instanceId: Long) : GameCommand
+    data class CycleWorkbenchOrbs(
+        val lockedInstanceIds: Set<Long> = emptySet(),
+        val replaceCount: Int = 2,
+        val seed: Long = 0L,
+        val fillOnly: Boolean = false,
+    ) : GameCommand
     data class InteractProp(val propId: Long) : GameCommand
     data class CheerCreature(val creatureId: Long) : GameCommand
     data class RelocateProp(
