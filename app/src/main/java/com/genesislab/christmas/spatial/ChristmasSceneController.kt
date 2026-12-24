@@ -240,6 +240,7 @@ class ChristmasSceneController(private val context: Context) {
     private var carouselCycleTimer = 0f
     private var carouselCycleSeed = 1L
     private var pendingRefillTimer = -1f
+    private val protectedOrbUntilMs = HashMap<Long, Long>()
     private var customLaunchOrigin: Vector3? = null
     private var unsubscribe: (() -> Unit)? = null
     private var sceneScope: CoroutineScope? = null
@@ -969,6 +970,24 @@ class ChristmasSceneController(private val context: Context) {
         right.gate.reset()
     }
 
+    private fun activeLockedOrbIds(nowMs: Long = SystemClock.uptimeMillis()): Set<Long> {
+        val benchLocked = workbench?.lockedOrbIds().orEmpty()
+        if (protectedOrbUntilMs.isEmpty()) return benchLocked
+        val out = HashSet<Long>(benchLocked.size + protectedOrbUntilMs.size)
+        out.addAll(benchLocked)
+        val iter = protectedOrbUntilMs.entries.iterator()
+        while (iter.hasNext()) {
+            val entry = iter.next()
+            val orbId = entry.key
+            if (entry.value <= nowMs || snapshot.orbs.none { it.instanceId == orbId }) {
+                iter.remove()
+            } else {
+                out.add(orbId)
+            }
+        }
+        return out
+    }
+
     private fun applySnapshot(next: GameSnapshot) {
         if (disposed) return
         val previous = snapshot
@@ -976,6 +995,7 @@ class ChristmasSceneController(private val context: Context) {
             previous.orbs.firstOrNull()?.instanceId != next.orbs.firstOrNull()?.instanceId
         if (changedSession) {
             cancelAllDrags()
+            protectedOrbUntilMs.clear()
             workbench?.resetEffects()
             world?.resetEffects()
             creatures?.resetEffects()
@@ -1062,7 +1082,11 @@ class ChristmasSceneController(private val context: Context) {
 
     private fun handleEvent(event: GameEvent, previous: AtmosphereState) {
         when (event) {
-            is GameEvent.OrbSpawned -> Unit // Mounted from the committed snapshot, including slot eviction.
+            is GameEvent.OrbSpawned -> {
+                // Protect newly synthesized / summoned orbs for 28s so background carousel rotation never wipes them immediately!
+                protectedOrbUntilMs[event.instanceId] = SystemClock.uptimeMillis() + FRESH_ORB_PROTECTION_MS
+                carouselCycleTimer = minOf(carouselCycleTimer, CAROUSEL_CYCLE_INTERVAL_SEC - 4.0f).coerceAtLeast(0f)
+            }
             is GameEvent.CombineSuccess -> {
                 audioEngine.play(if (event.isFirstDiscovery) ChristmasCue.DISCOVER else ChristmasCue.COMBINE)
                 workbench?.discover(event.midpoint, event.isFirstDiscovery)
@@ -1338,9 +1362,9 @@ class ChristmasSceneController(private val context: Context) {
                     if (snapshot.orbs.size < ORB_LIMIT) {
                         ChristmasRuntime.dispatch(
                             GameCommand.CycleWorkbenchOrbs(
-                                lockedInstanceIds = workbench?.lockedOrbIds().orEmpty(),
+                                lockedInstanceIds = activeLockedOrbIds(nowMs),
                                 fillOnly = true,
-                                seed = SystemClock.uptimeMillis() xor (++carouselCycleSeed),
+                                seed = nowMs xor (++carouselCycleSeed),
                             )
                         )
                     }
@@ -1351,9 +1375,9 @@ class ChristmasSceneController(private val context: Context) {
                 carouselCycleTimer = 0f
                 ChristmasRuntime.dispatch(
                     GameCommand.CycleWorkbenchOrbs(
-                        lockedInstanceIds = workbench?.lockedOrbIds().orEmpty(),
+                        lockedInstanceIds = activeLockedOrbIds(nowMs),
                         replaceCount = 2,
-                        seed = SystemClock.uptimeMillis() xor (++carouselCycleSeed),
+                        seed = nowMs xor (++carouselCycleSeed),
                     )
                 )
             }
@@ -1410,6 +1434,7 @@ class ChristmasSceneController(private val context: Context) {
         disposed = true
         trackingBridge.stop()
         handleTargets.clear()
+        protectedOrbUntilMs.clear()
         dockHandle = null
         gazeLockedEntity = null
         gazeRing = null
@@ -1571,7 +1596,8 @@ class ChristmasSceneController(private val context: Context) {
         const val HAND_RIGHT_POINTER_ID = -102L
         private const val INPUT_LOG_TAG = "ChristmasInput"
         private const val PREWARM_STARTUP_DELAY_MS = 400L
-        private const val CAROUSEL_CYCLE_INTERVAL_SEC = 9.5f
+        private const val CAROUSEL_CYCLE_INTERVAL_SEC = 10.5f
+        private const val FRESH_ORB_PROTECTION_MS = 28_000L
         private const val GAZE_HOLD_ENGAGE_MS = 150L
 
         // Prioritize only starter orbs + early core props; rare/late props load cleanly on demand.

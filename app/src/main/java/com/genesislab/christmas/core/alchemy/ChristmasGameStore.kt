@@ -26,9 +26,12 @@ class ChristmasGameStore(
     private val lock = Any()
     private val listeners = linkedSetOf<(GameSnapshot) -> Unit>()
     private val notifications = ArrayDeque<GameSnapshot>()
+    private val hintEngine = ChristmasHintEngine(catalog)
     private var notifying = false
     private var eventId = 0L
     private var operations = mutableSetOf<Long>()
+    private var craftSequence = 0L
+    private val craftedOrbSeq = HashMap<Long, Long>()
     private var suspended: GameSnapshot? = null
     private var suspendedOperations: MutableSet<Long>? = null
 
@@ -162,6 +165,8 @@ class ChristmasGameStore(
         }
         ResetProgress -> if (s.isDemoMode) s else {
             operations.clear()
+            craftSequence = 0L
+            craftedOrbSeq.clear()
             fresh(s.room, false)
         }
         is ConsumeEvents -> if (s.events.none { it.eventId <= command.upToId }) s
@@ -232,14 +237,30 @@ class ChristmasGameStore(
     private fun GameSnapshot.advance(level: Int) = if (level <= wonderlandLevel) this else
         copy(wonderlandLevel = level).emit(WonderlandLevelUp(level, ++eventId))
 
+    private fun pruneCraftedOrbs(orbs: List<OrbInstance>) {
+        if (craftedOrbSeq.isEmpty()) return
+        val iter = craftedOrbSeq.keys.iterator()
+        while (iter.hasNext()) {
+            val id = iter.next()
+            if (orbs.none { it.instanceId == id }) iter.remove()
+        }
+    }
+
     private fun spawn(s: GameSnapshot, id: String): GameSnapshot {
         if (id !in s.discoveredIds) return s
-        // The four starter slots stay usable even after a self-pair or a full workbench.
+        pruneCraftedOrbs(s.orbs)
+        // The four starter slots stay usable; when full, evict passive carousel filler orbs before player-crafted orbs!
         val evicted = if (s.orbs.size < ORB_LIMIT) null else s.orbs
             .filter { it.slotIndex >= BASIC_IDS.size && it.instanceId != s.selectedOrbId }
-            .minBy { it.instanceId }
+            .minWith(
+                compareBy<OrbInstance> { if (it.instanceId in craftedOrbSeq) 1 else 0 }
+                    .thenBy { craftedOrbSeq[it.instanceId] ?: 0L }
+                    .thenBy { it.instanceId }
+            )
         val slot = evicted?.slotIndex ?: (0 until ORB_LIMIT).first { i -> s.orbs.none { it.slotIndex == i } }
         val orb = OrbInstance(++instanceId, id, slot)
+        evicted?.let { craftedOrbSeq.remove(it.instanceId) }
+        if (!s.isDemoMode) craftedOrbSeq[orb.instanceId] = ++craftSequence
         return s.copy(orbs = s.orbs.filterNot { it == evicted } + orb)
             .emit(OrbSpawned(orb.instanceId, id, ++eventId))
     }
@@ -542,23 +563,29 @@ class ChristmasGameStore(
         if (s.isDemoMode) return s
         val discovered = s.discoveredIds.toList().sorted()
         if (discovered.isEmpty()) return s
-        val selfPairable = discovered.filter { catalog.lookup(it, it) != null }
-        val activeRecipeInputs = buildSet {
+        pruneCraftedOrbs(s.orbs)
+
+        // 1. Classify recipes relative to what the player has unlocked and what they can synthesize NEXT.
+        val readyRecipes = catalog.recipes.filter {
+            it.result !in s.discoveredIds && it.a in s.discoveredIds && it.b in s.discoveredIds
+        }
+        val uncraftedSelfPairs = readyRecipes.asSequence().filter { it.a == it.b }.map { it.a }.toSet()
+        val readyInputs = buildSet {
+            for (r in readyRecipes) {
+                add(r.a)
+                add(r.b)
+            }
+        }
+        val futureInputs = buildSet {
             for (r in catalog.recipes) {
-                if (r.result !in s.discoveredIds && r.a in s.discoveredIds && r.b in s.discoveredIds) {
-                    add(r.a)
-                    add(r.b)
+                if (r.result !in s.discoveredIds) {
+                    if (r.a in s.discoveredIds) add(r.a)
+                    if (r.b in s.discoveredIds) add(r.b)
                 }
             }
         }
-        // Build weighted candidate list deterministically so self-pairs & uncrafted ingredients appear often,
-        // while all discovered elements also rotate through the turntable.
-        val weightedPool = ArrayList<String>(discovered.size * 3)
-        for (id in discovered) {
-            weightedPool.add(id)
-            if (id in activeRecipeInputs) weightedPool.add(id)
-            if (id in selfPairable) weightedPool.add(id)
-        }
+        val hint = hintEngine.nextHint(s)
+
         var stateSeed = cmd.seed xor (s.revision * 0x9E3779B97F4A7C15UL.toLong()) xor 0x5BD1E995L
         if (stateSeed == 0L) stateSeed = 0x5BD1E995L
         fun nextIndex(bound: Int): Int {
@@ -570,22 +597,83 @@ class ChristmasGameStore(
         }
 
         val currentBySlot = s.orbs.associateBy { it.slotIndex }.toMutableMap()
-        fun pickNextElement(excludeId: String? = null): String {
-            // Prioritize giving self-pairable elements (snow, pine, flame, starlight, gingerbread) a 2nd copy
-            // if fewer than 2 self-pair pairs are currently available on the carousel.
-            val counts = HashMap<String, Int>()
+
+        fun ringCounts(): HashMap<String, Int> {
+            val counts = HashMap<String, Int>(ORB_LIMIT)
             for (orb in currentBySlot.values) counts[orb.elementId] = (counts[orb.elementId] ?: 0) + 1
-            val missingSelfPairs = selfPairable.filter { (counts[it] ?: 0) < 2 && it != excludeId }
-            val activePairs = selfPairable.count { (counts[it] ?: 0) >= 2 }
-            if (missingSelfPairs.isNotEmpty() && (activePairs < 2 || nextIndex(100) < 55)) {
-                return missingSelfPairs[nextIndex(missingSelfPairs.size)]
+            return counts
+        }
+
+        fun pickNextElement(excludeId: String? = null): String {
+            val counts = ringCounts()
+            // Missing ingredients for the player's #1 upcoming milestone / oracle synthesis:
+            val missingHintInputs = HashSet<String>(2)
+            if (hint != null) {
+                val needSame = hint.firstElementId == hint.secondElementId
+                if (hint.firstElementId in s.discoveredIds &&
+                    (counts[hint.firstElementId] ?: 0) < (if (needSame) 2 else 1)
+                ) missingHintInputs.add(hint.firstElementId)
+                if (hint.secondElementId in s.discoveredIds &&
+                    (counts[hint.secondElementId] ?: 0) < (if (needSame) 2 else 1)
+                ) missingHintInputs.add(hint.secondElementId)
             }
-            if (weightedPool.size == 1) return weightedPool[0]
-            repeat(6) {
-                val pick = weightedPool[nextIndex(weightedPool.size)]
-                if (pick != excludeId || discovered.size <= 1) return pick
+            // Immediate missing partners that combine RIGHT NOW with an orb already sitting on the turntable
+            // (e.g., the partner for a newly synthesized orb currently protected on the ring!).
+            val immediatePartners = HashSet<String>()
+            for (r in readyRecipes) {
+                if (r.a == r.b) {
+                    if ((counts[r.a] ?: 0) == 1) immediatePartners.add(r.a)
+                } else {
+                    if ((counts[r.a] ?: 0) >= 1 && (counts[r.b] ?: 0) == 0) immediatePartners.add(r.b)
+                    if ((counts[r.b] ?: 0) >= 1 && (counts[r.a] ?: 0) == 0) immediatePartners.add(r.a)
+                }
             }
-            return weightedPool[nextIndex(weightedPool.size)]
+
+            // Early game / uncrafted self-pairs: keep at least 2 self-pair pairs available so hands-only A+A is effortless.
+            val activeSelfPairs = uncraftedSelfPairs.count { (counts[it] ?: 0) >= 2 }
+            val neededSelfPairs = uncraftedSelfPairs.filter { (counts[it] ?: 0) < 2 && it != excludeId }
+            if (neededSelfPairs.isNotEmpty() && activeSelfPairs < 2 && nextIndex(100) < 68) {
+                return neededSelfPairs[nextIndex(neededSelfPairs.size)]
+            }
+
+            var totalWeight = 0
+            val candidates = ArrayList<String>(discovered.size)
+            val weights = IntArray(discovered.size)
+            for (id in discovered) {
+                if (id == excludeId && discovered.size > 1) continue
+                val existingCount = counts[id] ?: 0
+                val maxCopies = when {
+                    id in uncraftedSelfPairs -> 2
+                    id in BASIC_IDS && discovered.size <= 6 -> 2
+                    id in missingHintInputs && hint?.firstElementId == hint?.secondElementId -> 2
+                    id in readyInputs && discovered.size <= 10 -> 2
+                    else -> 1
+                }
+                if (existingCount >= maxCopies) continue
+                var w = when {
+                    id in missingHintInputs -> 22
+                    id in immediatePartners -> 15
+                    id in readyInputs -> 7
+                    id in futureInputs -> 3
+                    else -> 1 // Completed/decorative items still appear occasionally without flooding crafting slots.
+                }
+                if (id in missingHintInputs && id in immediatePartners) w += 8
+                val idx = candidates.size
+                candidates.add(id)
+                weights[idx] = w
+                totalWeight += w
+            }
+
+            if (candidates.isEmpty() || totalWeight <= 0) {
+                val fallback = discovered.filter { it != excludeId }.ifEmpty { discovered }
+                return fallback[nextIndex(fallback.size)]
+            }
+            var roll = nextIndex(totalWeight)
+            for (i in candidates.indices) {
+                roll -= weights[i]
+                if (roll < 0) return candidates[i]
+            }
+            return candidates.last()
         }
 
         var mutated = false
@@ -598,19 +686,61 @@ class ChristmasGameStore(
         }
 
         if (!cmd.fillOnly && cmd.replaceCount > 0) {
-            val locked = cmd.lockedInstanceIds + listOfNotNull(s.selectedOrbId)
+            // Protect explicitly locked orbs (held, magnetic partner, 28s real-time fresh-craft window, selected)
+            // PLUS the latest store-level crafted orbs when protectRecentCrafts > 0.
+            val recentProtected = if (cmd.protectRecentCrafts <= 0 || craftedOrbSeq.isEmpty()) emptySet() else {
+                craftedOrbSeq.entries
+                    .filter { craftSequence - it.value < cmd.protectRecentCrafts.toLong() + 2L }
+                    .sortedByDescending { it.value }
+                    .take(cmd.protectRecentCrafts)
+                    .mapTo(HashSet()) { it.key }
+            }
+            val locked = cmd.lockedInstanceIds + recentProtected + listOfNotNull(s.selectedOrbId)
             val eligibleSlots = (BASIC_IDS.size until ORB_LIMIT).filter { slot ->
                 val orb = currentBySlot[slot]
                 orb != null && orb.instanceId !in locked
             }.toMutableList()
+
             val toReplace = minOf(cmd.replaceCount, eligibleSlots.size)
             repeat(toReplace) {
                 if (eligibleSlots.isEmpty()) return@repeat
-                val pickIdx = nextIndex(eligibleSlots.size)
-                val slot = eligibleSlots.removeAt(pickIdx)
+                val counts = ringCounts()
+                // Prefer rotating out finished/dead-end decorations or excess duplicates before active recipe ingredients!
+                var totalEvictWeight = 0
+                val evictWeights = IntArray(eligibleSlots.size)
+                for (i in eligibleSlots.indices) {
+                    val orb = currentBySlot[eligibleSlots[i]]!!
+                    val id = orb.elementId
+                    val isDuplicate = (counts[id] ?: 0) > (if (id in uncraftedSelfPairs) 2 else 1)
+                    val isHintPart = hint != null && (id == hint.firstElementId || id == hint.secondElementId)
+                    val hasReadyPartnerOnRing = readyRecipes.any { r ->
+                        if (r.a == r.b) r.a == id && (counts[id] ?: 0) >= 2
+                        else (r.a == id && (counts[r.b] ?: 0) >= 1) || (r.b == id && (counts[r.a] ?: 0) >= 1)
+                    }
+                    val ew = when {
+                        isDuplicate -> 10
+                        id !in futureInputs -> 8
+                        id !in readyInputs -> 5
+                        isHintPart || hasReadyPartnerOnRing -> 1
+                        else -> 3
+                    }
+                    evictWeights[i] = ew
+                    totalEvictWeight += ew
+                }
+                var roll = nextIndex(totalEvictWeight.coerceAtLeast(1))
+                var chosenIdx = eligibleSlots.lastIndex
+                for (i in eligibleSlots.indices) {
+                    roll -= evictWeights[i]
+                    if (roll < 0) {
+                        chosenIdx = i
+                        break
+                    }
+                }
+                val slot = eligibleSlots.removeAt(chosenIdx)
                 val old = currentBySlot[slot] ?: return@repeat
                 val nextElem = pickNextElement(excludeId = old.elementId)
                 if (nextElem != old.elementId || discovered.size == 1) {
+                    craftedOrbSeq.remove(old.instanceId)
                     currentBySlot[slot] = OrbInstance(++instanceId, nextElem, slot)
                     mutated = true
                 }

@@ -236,6 +236,79 @@ class V7CarouselSingletonAndTrashTest {
         assertTrue(extraOrb !in afterExtraDiscard.orbs)
     }
 
+    @Test
+    fun carouselStronglyPrioritizesUpcomingCombinableRecipesAndProtectsFreshlyCraftedOrbs() {
+        val store = ChristmasGameStore(catalog)
+        var op = 0L
+        // Unlock a mix of active crafting intermediates AND many finished dead-end props/creatures:
+        store.dispatch(CombineElements("snow", "snow", ++op)) // snowman
+        store.dispatch(CombineElements("snow", "pine", ++op)) // penguin (dead-end)
+        store.dispatch(CombineElements("pine", "pine", ++op)) // xmas_tree
+        store.dispatch(CombineElements("flame", "flame", ++op)) // fireplace
+        store.dispatch(CombineElements("starlight", "starlight", ++op)) // magic_dust
+        store.dispatch(CombineElements("snow", "flame", ++op)) // cocoa
+        store.dispatch(CombineElements("pine", "flame", ++op)) // candle
+        store.dispatch(CombineElements("pine", "starlight", ++op)) // gift_box
+        store.dispatch(CombineElements("flame", "starlight", ++op)) // bell
+        store.dispatch(CombineElements("bell", "starlight", ++op)) // music_box (dead-end)
+        store.dispatch(CombineElements("magic_dust", "gift_box", ++op)) // christmas_elf (dead-end)
+        store.dispatch(CombineElements("bell", "snow", ++op)) // reindeer
+        store.dispatch(CombineElements("reindeer", "gift_box", ++op)) // santa_sleigh (dead-end)
+        store.dispatch(CombineElements("magic_dust", "flame", ++op)) // ribbon
+        store.dispatch(CombineElements("pine", "ribbon", ++op)) // wreath (dead-end)
+        store.dispatch(CombineElements("fireplace", "ribbon", ++op)) // stockings (dead-end)
+
+        // Now synthesize a brand-new intermediate ingredient: snow + starlight -> ice_crystal!
+        // Undiscovered recipes using ice_crystal right now include:
+        //   ice_crystal + snow -> frost (milestone toward snowfall!), ice_crystal + candle -> ice_window,
+        //   ice_crystal + snowman -> snow_globe, ice_crystal + flame -> arctic_fox.
+        val afterCrystal = store.dispatch(CombineElements("snow", "starlight", ++op))
+        val freshCrystalOrb = afterCrystal.orbs.single { it.elementId == "ice_crystal" }
+
+        // 1. Protection Period Check: even if we aggressively cycle 4 slots repeatedly while freshCrystalOrb
+        //    is in its protection period (both store-level recent-craft protection AND controller time-window lock),
+        //    the newly synthesized ice_crystal orb MUST NEVER be wiped out!
+        store.dispatch(CycleWorkbenchOrbs(fillOnly = true, seed = 10L))
+        repeat(6) { step ->
+            val cycled = store.dispatch(
+                CycleWorkbenchOrbs(
+                    lockedInstanceIds = setOf(freshCrystalOrb.instanceId),
+                    replaceCount = 4,
+                    seed = 500L + step,
+                )
+            )
+            assertTrue("Freshly synthesized orb must survive carousel rotation during protection window",
+                freshCrystalOrb in cycled.orbs)
+        }
+
+        // Also verify store-level automatic recent-craft protection even WITHOUT passing lockedInstanceIds!
+        val afterFrost = store.dispatch(CombineElements("ice_crystal", "snow", ++op))
+        val freshFrostOrb = afterFrost.orbs.single { it.elementId == "frost" }
+        val autoProtected = store.dispatch(CycleWorkbenchOrbs(replaceCount = 5, seed = 777L))
+        assertTrue("Store-level recent-craft protection must keep newly crafted frost on the ring",
+            freshFrostOrb in autoProtected.orbs)
+
+        // 2. Smart Recipe Probability Check: across 40 carousel rotations, combinable inputs for remaining
+        //    undiscovered recipes (like frost, ice_crystal, cocoa, bell, ribbon, magic_dust, xmas_tree, candle)
+        //    must appear on the extra slots far more often than dead-end finished items (penguin, music_box,
+        //    christmas_elf, santa_sleigh, wreath, stockings)!
+        val deadEnds = setOf("penguin", "music_box", "christmas_elf", "santa_sleigh", "wreath", "stockings")
+        var combinableAppearances = 0
+        var deadEndAppearances = 0
+        repeat(40) { step ->
+            val s = store.dispatch(
+                CycleWorkbenchOrbs(replaceCount = 3, seed = 10_000L + step * 37L, protectRecentCrafts = 0)
+            )
+            for (orb in s.orbs.filter { it.slotIndex >= BASIC_IDS.size }) {
+                if (orb.elementId in deadEnds) deadEndAppearances++ else combinableAppearances++
+            }
+        }
+        assertTrue(
+            "Combinable upcoming recipe ingredients ($combinableAppearances) must appear much more often than dead-end items ($deadEndAppearances)",
+            combinableAppearances > deadEndAppearances * 3,
+        )
+    }
+
     companion object {
         private val catalog = ChristmasCatalog.fromStream(
             File("src/main/assets", ChristmasCatalog.ASSET_PATH).inputStream()

@@ -238,6 +238,7 @@ sealed interface GameCommand {
         val replaceCount: Int = 2,
         val seed: Long = 0L,
         val fillOnly: Boolean = false,
+        val protectRecentCrafts: Int = 2,
     ) : GameCommand
     data class InteractProp(val propId: Long) : GameCommand
     data class CheerCreature(val creatureId: Long) : GameCommand
