@@ -53,12 +53,13 @@ internal class RoomWorldRenderer(
     fun draggedPosition(pointerId: Long) = draggedProps[pointerId]?.location
 
     fun probe(probe: TargetProbe) {
+        val reach = if (probe.gaze) .22f else .11f
         for (i in props.indices) {
             val prop = props[i]
             if (prop.pointer != null) continue
             val p = prop.location
             val dy = if (prop.size.pivot == Pivot.BOTTOM_CENTER) prop.size.h * prop.scale * .5f else 0f
-            probe.consider(prop.hit, p.x, p.y + dy, p.z, .22f, prop.size.span * prop.scale * .56f)
+            probe.consider(prop.hit, p.x, p.y + dy, p.z, reach, prop.size.span * prop.scale * .56f)
         }
     }
 

@@ -236,16 +236,17 @@ internal class WorkbenchRingView(
     fun idOf(entity: Entity) = orbs.find { it.hit.id == entity.id }?.state?.instanceId
     fun probe(probe: TargetProbe) {
         val a = anchorPosition
+        val reach = if (probe.gaze) .14f else .085f
         for (i in orbs.indices) {
             val orb = orbs[i]
             if (orb.pointer != null) continue
             val p = orb.position
             probe.consider(orb.hit, a.x + c * p.x + s * p.z, a.y + p.y + orb.offset,
-                a.z + c * p.z - s * p.x, .14f)
+                a.z + c * p.z - s * p.x, reach)
         }
         if (!probe.gaze) {
             val p = localToWorld(handleOffset)
-            probe.consider(handle, p.x, p.y, p.z, .22f)
+            probe.consider(handle, p.x, p.y, p.z, .11f)
         }
     }
 

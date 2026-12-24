@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.MainThread
 import com.genesislab.christmas.audio.ChristmasAudioEngine
@@ -135,11 +136,26 @@ class ChristmasSceneController(private val context: Context) {
         var pending = Vector3.ZERO
     }
     private class Pinch(val id: Long) {
-        var closed = false
+        val gate = PinchAssistGate()
         var last = Vector3.ZERO
     }
     private val left = Pinch(HAND_LEFT_POINTER_ID)
     private val right = Pinch(HAND_RIGHT_POINTER_ID)
+    private fun pinchGateFor(handId: Long?): PinchAssistGate? = when (handId) {
+        left.id -> left.gate
+        right.id -> right.gate
+        else -> null
+    }
+    private fun disarmExternalDrag(pointerId: Long, drag: ActiveDrag, nowMs: Long) {
+        if (pointerId == left.id || pointerId == right.id) return
+        val mapped = pinchGateFor(drag.hand)
+        if (mapped != null) {
+            mapped.notifyExternalDragEnded(nowMs)
+        } else {
+            left.gate.notifyExternalDragEnded(nowMs)
+            right.gate.notifyExternalDragEnded(nowMs)
+        }
+    }
     private val activeDrags = LinkedHashMap<Long, ActiveDrag>()
     // Snapshot only when ownership changes. Fusion can synchronously remove two entries mid-frame.
     private var frameDrags = emptyArray<ActiveDrag>()
@@ -360,6 +376,7 @@ class ChristmasSceneController(private val context: Context) {
     }
 
     fun onPointerDown(id: Long, entity: Entity, kind: InteractionKind, device: Vector3): Boolean {
+        if (!isGrabAllowedInteraction(kind == InteractionKind.Poke)) return false
         if (!inputEnabled || id in activeDrags) return false
         val target = ownerOf(entity) ?: return false
         val type = when {
@@ -384,6 +401,7 @@ class ChristmasSceneController(private val context: Context) {
                 onPointerUp(other.id, cancelled = true)
             } else if (other.target === target) return false
         }
+        if (!assist) pinchGateFor(hand)?.notifyExternalDragActive(SystemClock.uptimeMillis())
         val drag = ActiveDrag(id, target, type, kind, hand)
         drag.lastPinch = pinchPosition(hand)
         activeDrags[id] = drag
@@ -412,6 +430,12 @@ class ChristmasSceneController(private val context: Context) {
                 return false
             }
         }
+        val tip = when (drag.hand) {
+            left.id -> trackingBridge.leftTipDist
+            right.id -> trackingBridge.rightTipDist
+            else -> Float.NaN
+        }
+        Log.i(INPUT_LOG_TAG, "grab_start ptr=$p type=${drag.type} kind=${drag.kind} hand=${drag.hand} tip=$tip")
         audioEngine.play(if (drag.type == DragKind.CREATURE) ChristmasCue.CREATURE_CHEER else ChristmasCue.PICKUP)
         return drag.engaged
     }
@@ -426,6 +450,9 @@ class ChristmasSceneController(private val context: Context) {
     fun onPointerMove(pointerId: Long, delta: Vector3, deviceDelta: Vector3) {
         val drag = activeDrags[pointerId] ?: return
         if (!inputEnabled || !delta.isFinite() || !deviceDelta.isFinite() || !engage(drag)) return
+        if (pointerId != left.id && pointerId != right.id) {
+            pinchGateFor(drag.hand)?.notifyExternalDragActive(SystemClock.uptimeMillis())
+        }
         if (drag.type == DragKind.WORKBENCH_HANDLE || drag.type == DragKind.DOCK_HANDLE) {
             userMovedWorkspace = true
             drag.pending = drag.pending + delta
@@ -562,12 +589,16 @@ class ChristmasSceneController(private val context: Context) {
         val bench = workbench ?: return
         val id = bench.draggedId(pointer) ?: return
         val partner = bench.pointerFor(other)
+        val nowMs = SystemClock.uptimeMillis()
+        activeDrags[pointer]?.let { disarmExternalDrag(pointer, it, nowMs) }
         bench.release(pointer)
         forget(pointer)
         if (partner != null) {
+            activeDrags[partner]?.let { disarmExternalDrag(partner, it, nowMs) }
             bench.release(partner)
             forget(partner)
         }
+        Log.i(INPUT_LOG_TAG, "grab_combine ptr=$pointer other=$other")
         world?.setSnapHighlight(null)
         ChristmasRuntime.dispatch(GameCommand.CombineOrbs(id, other, nextOpId()))
     }
@@ -586,9 +617,11 @@ class ChristmasSceneController(private val context: Context) {
 
     fun onPointerUp(pointerId: Long, cancelled: Boolean = false) {
         val drag = activeDrags[pointerId] ?: return
+        disarmExternalDrag(pointerId, drag, SystemClock.uptimeMillis())
         forget(pointerId)
         if (!drag.engaged) return
         val cancel = cancelled || !inputEnabled
+        Log.i(INPUT_LOG_TAG, "grab_end ptr=$pointerId type=${drag.type} kind=${drag.kind} hand=${drag.hand} cancel=$cancel")
         world?.setSnapHighlight(null)
         when (drag.type) {
             DragKind.ORB -> {
@@ -620,6 +653,8 @@ class ChristmasSceneController(private val context: Context) {
 
     fun cancelAllDrags() {
         for (drag in frameDrags) onPointerUp(drag.id, cancelled = true)
+        left.gate.reset()
+        right.gate.reset()
     }
 
     private fun applySnapshot(next: GameSnapshot) {
@@ -789,7 +824,7 @@ class ChristmasSceneController(private val context: Context) {
         world?.probe(probe)
         creatures?.probe(probe)
         if (dir == null) dockHandle?.let {
-            probe.consider(it, dockHandlePos.x, dockHandlePos.y, dockHandlePos.z, .22f)
+            probe.consider(it, dockHandlePos.x, dockHandlePos.y, dockHandlePos.z, .11f)
         }
         return probe.entity
     }
@@ -819,23 +854,41 @@ class ChristmasSceneController(private val context: Context) {
         }
     }
 
-    private fun samplePinch(hand: Pinch, valid: Boolean, value: Float, pos: Vector3) {
-        if (!valid || value < .55f) {
-            if (hand.closed) onPointerUp(hand.id, cancelled = !valid)
-            hand.closed = false
-        } else if (!hand.closed && value >= .80f) {
-            hand.closed = true
-            hand.last = pos
-            for (drag in frameDrags) if (drag.hand == hand.id) return
-            val direct = findTarget(pos, null)
-            val target = direct ?: gazeLockedEntity ?: return
-            val kind = if (direct != null) InteractionKind.DirectPinch else InteractionKind.GazePinch
-            onPointerDown(hand.id, target, kind, pos)
-        } else if (hand.closed && hand.id in activeDrags) {
-            val delta = pos - hand.last
-            hand.last = pos
-            val d2 = distanceSquared(delta, Vector3.ZERO)
-            if (d2 > 0f && d2 <= 1.44f) onPointerMove(hand.id, delta, delta)
+    private fun samplePinch(
+        hand: Pinch,
+        valid: Boolean,
+        value: Float,
+        tipDist: Float,
+        pos: Vector3,
+        dt: Float,
+        nowMs: Long,
+    ) {
+        var externalDragActive = false
+        for (drag in frameDrags) {
+            if (drag.id != hand.id && drag.hand == hand.id) {
+                externalDragActive = true
+                break
+            }
+        }
+        when (hand.gate.update(valid, value, tipDist, dt, nowMs, externalDragActive)) {
+            PinchAssistGate.PinchAction.RELEASE -> {
+                if (hand.id in activeDrags) onPointerUp(hand.id, cancelled = !valid)
+            }
+            PinchAssistGate.PinchAction.START -> {
+                hand.last = pos
+                val direct = findTarget(pos, null)
+                val target = direct ?: gazeLockedEntity ?: return
+                val kind = if (direct != null) InteractionKind.DirectPinch else InteractionKind.GazePinch
+                onPointerDown(hand.id, target, kind, pos)
+            }
+            PinchAssistGate.PinchAction.NONE -> {
+                if (hand.id in activeDrags) {
+                    val delta = pos - hand.last
+                    hand.last = pos
+                    val d2 = distanceSquared(delta, Vector3.ZERO)
+                    if (d2 > 0f && d2 <= 1.44f) onPointerMove(hand.id, delta, delta)
+                }
+            }
         }
     }
 
@@ -850,8 +903,15 @@ class ChristmasSceneController(private val context: Context) {
         if (!workspaceAutoCalibrated && !userMovedWorkspace && trackingBridge.hasHeadPose) autoCalibrateWorkspace()
         updateGaze()
         if (!inputEnabled) return
-        samplePinch(left, trackingBridge.hasLeftPinch, trackingBridge.leftPinchValue, trackingBridge.leftPinchPos)
-        samplePinch(right, trackingBridge.hasRightPinch, trackingBridge.rightPinchValue, trackingBridge.rightPinchPos)
+        val nowMs = SystemClock.uptimeMillis()
+        samplePinch(
+            left, trackingBridge.hasLeftPinch, trackingBridge.leftPinchValue,
+            trackingBridge.leftTipDist, trackingBridge.leftPinchPos, dt, nowMs,
+        )
+        samplePinch(
+            right, trackingBridge.hasRightPinch, trackingBridge.rightPinchValue,
+            trackingBridge.rightTipDist, trackingBridge.rightPinchPos, dt, nowMs,
+        )
         for (drag in frameDrags) {
             if (drag.pending !== Vector3.ZERO) moveHandle(drag, 1f - exp(-24f * dt))
             if (!drag.reelActive) continue
@@ -898,8 +958,8 @@ class ChristmasSceneController(private val context: Context) {
         if (disposed || paused) return
         cancelAllDrags()
         trackingBridge.stop()
-        left.closed = false
-        right.closed = false
+        left.gate.reset()
+        right.gate.reset()
         paused = true
         audioEngine.onPause()
         ChristmasRuntime.flushSaves(blocking = false)
@@ -1078,6 +1138,7 @@ class ChristmasSceneController(private val context: Context) {
     private companion object {
         const val HAND_LEFT_POINTER_ID = -101L
         const val HAND_RIGHT_POINTER_ID = -102L
+        private const val INPUT_LOG_TAG = "ChristmasInput"
         private const val PREWARM_STARTUP_DELAY_MS = 400L
 
         // Prioritize only starter orbs + early core props; rare/late props load cleanly on demand.

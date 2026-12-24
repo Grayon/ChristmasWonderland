@@ -38,6 +38,7 @@ import com.genesislab.christmas.core.model.GameCommand
 import com.genesislab.christmas.core.model.GameEvent
 import com.genesislab.christmas.core.model.GameSnapshot
 import com.genesislab.christmas.core.model.SpatialRole
+import com.genesislab.christmas.core.xr.isGrabAllowedInteraction
 import com.genesislab.christmas.spatial.ChristmasSceneController
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.Vector3
@@ -152,6 +153,7 @@ fun HomeStage() {
                         for (track in tracks.values) track.seen = false
                         val now = batch.maxOfOrNull { it.uptimeMillis } ?: android.os.SystemClock.uptimeMillis()
                         for (info in batch) {
+                            if (!isGrabAllowedInteraction(info.kind == InteractionKind.Poke)) continue
                             val id = info.pointerId.value
                             val pos = info.position3D
                             val device = info.inputDevicePose.rawPosition
@@ -192,7 +194,7 @@ fun HomeStage() {
                                     sqrt(movement.x * movement.x + movement.y * movement.y + movement.z * movement.z),
                                     sqrt(hand.x * hand.x + hand.y * hand.y + hand.z * hand.z))
                                 track.initialDeviceDelta = track.initialDeviceDelta + hand
-                                if (track.cumulativeDistMeters < .008f) continue
+                                if (track.cumulativeDistMeters < .014f) continue
                                 track.movedPastSlop = true
                                 movement = delta(pos, track.downPos3D)
                                 val initial = track.initialDeviceDelta

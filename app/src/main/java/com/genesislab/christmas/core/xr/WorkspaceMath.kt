@@ -68,3 +68,129 @@ object TwoHandOrbMath {
     fun shouldAutoFuseHeldOrbs(dist: Float) = dist < .105f
     fun shouldCombineOnRelease(dist: Float) = dist < .18f
 }
+
+fun isGrabAllowedInteraction(isPoke: Boolean): Boolean = !isPoke
+
+/** Debounced fingertip-gated latch preventing open-hand false grabs and post-release re-grabs. */
+class PinchAssistGate {
+    enum class PinchAction { NONE, START, RELEASE }
+
+    private var armed = false
+    private var holding = false
+    private var openDuration = 0f
+    private var pinchDuration = 0f
+    private var cooldownUntilMs = 0L
+
+    fun update(
+        valid: Boolean,
+        pinchValue: Float,
+        tipDist: Float,
+        dt: Float,
+        nowMs: Long,
+        externalDragActive: Boolean,
+    ): PinchAction {
+        val safeDt = if (dt.isFinite() && dt > 0f) dt else 0f
+        if (externalDragActive) {
+            notifyExternalDragActive(nowMs)
+            return if (holding) {
+                holding = false
+                PinchAction.RELEASE
+            } else {
+                PinchAction.NONE
+            }
+        }
+        if (holding) {
+            return if (shouldRelease(valid, pinchValue, tipDist)) {
+                holding = false
+                armed = false
+                openDuration = 0f
+                pinchDuration = 0f
+                cooldownUntilMs = nowMs + RELEASE_COOLDOWN_MS
+                PinchAction.RELEASE
+            } else {
+                PinchAction.NONE
+            }
+        }
+        if (nowMs < cooldownUntilMs) {
+            openDuration = 0f
+            pinchDuration = 0f
+            return PinchAction.NONE
+        }
+        if (!armed) {
+            if (valid && isPhysicallyOpen(valid, pinchValue, tipDist)) {
+                openDuration += safeDt
+                if (openDuration >= OPEN_ARM_SECONDS) {
+                    armed = true
+                    pinchDuration = 0f
+                }
+            } else {
+                openDuration = 0f
+            }
+            return PinchAction.NONE
+        }
+        if (!valid) {
+            armed = false
+            openDuration = 0f
+            pinchDuration = 0f
+            return PinchAction.NONE
+        }
+        if (isPhysicallyPinched(valid, pinchValue, tipDist)) {
+            pinchDuration += safeDt
+            if (pinchDuration >= PINCH_HOLD_SECONDS) {
+                armed = false
+                holding = true
+                openDuration = 0f
+                pinchDuration = 0f
+                return PinchAction.START
+            }
+        } else {
+            pinchDuration = 0f
+            if (isPhysicallyOpen(valid, pinchValue, tipDist)) {
+                openDuration += safeDt
+            }
+        }
+        return PinchAction.NONE
+    }
+
+    fun notifyExternalDragActive(nowMs: Long) {
+        armed = false
+        openDuration = 0f
+        pinchDuration = 0f
+        cooldownUntilMs = maxOf(cooldownUntilMs, nowMs + RELEASE_COOLDOWN_MS)
+    }
+
+    fun notifyExternalDragEnded(nowMs: Long) {
+        armed = false
+        openDuration = 0f
+        pinchDuration = 0f
+        cooldownUntilMs = maxOf(cooldownUntilMs, nowMs + RELEASE_COOLDOWN_MS)
+    }
+
+    fun reset() {
+        armed = false
+        holding = false
+        openDuration = 0f
+        pinchDuration = 0f
+        cooldownUntilMs = 0L
+    }
+
+    companion object {
+        const val OPEN_ARM_SECONDS = 0.08f
+        const val PINCH_HOLD_SECONDS = 0.06f
+        const val RELEASE_COOLDOWN_MS = 350L
+
+        fun isPhysicallyPinched(valid: Boolean, pinchValue: Float, tipDist: Float): Boolean =
+            valid && pinchValue.isFinite() && (
+                if (tipDist.isFinite()) pinchValue >= 0.88f && tipDist <= 0.025f
+                else pinchValue >= 0.92f
+            )
+
+        fun isPhysicallyOpen(valid: Boolean, pinchValue: Float, tipDist: Float): Boolean =
+            !valid || !pinchValue.isFinite() || pinchValue <= 0.35f ||
+                (tipDist.isFinite() && tipDist >= 0.042f)
+
+        fun shouldRelease(valid: Boolean, pinchValue: Float, tipDist: Float): Boolean =
+            !valid || !pinchValue.isFinite() || pinchValue <= 0.50f ||
+                (tipDist.isFinite() && tipDist >= 0.036f)
+    }
+}

@@ -8,8 +8,11 @@ import com.genesislab.christmas.room.HAND_PERMISSION
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.eye.EyeTrackingProvider
+import com.pico.spatial.tracking.hand.HandJoint
+import com.pico.spatial.tracking.hand.HandPose
 import com.pico.spatial.tracking.hand.HandTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
+import kotlin.math.sqrt
 
 /** Latest immutable SDK vectors, all expressed relative to the same stage root. */
 @MainThread
@@ -31,11 +34,15 @@ internal class SpatialTrackingBridge {
         private set
     var leftPinchPos = Vector3.ZERO
         private set
+    var leftTipDist = Float.NaN
+        private set
     var hasRightPinch = false
         private set
     var rightPinchValue = 0f
         private set
     var rightPinchPos = Vector3.ZERO
+        private set
+    var rightTipDist = Float.NaN
         private set
     var hasEyeGaze = false
         private set
@@ -60,6 +67,10 @@ internal class SpatialTrackingBridge {
             hands = null
             hasLeftPinch = false
             hasRightPinch = false
+            leftPinchValue = 0f
+            rightPinchValue = 0f
+            leftTipDist = Float.NaN
+            rightTipDist = Float.NaN
         }
         if (granted(EYE_PERMISSION)) {
             if (eyes == null) eyes = runCatching { EyeTrackingProvider().also { it.start() } }.getOrNull()
@@ -85,6 +96,7 @@ internal class SpatialTrackingBridge {
                     leftPinchPos = rootEntity.convertPositionFrom(it.pinchPose.position, null)
                     leftPinchValue = it.pinchValue
                     hasLeftPinch = leftPinchPos.isFinite()
+                    if (hasLeftPinch) leftTipDist = tipDistance(data.left)
                 }
             }
             data.rightPinch?.let {
@@ -92,6 +104,7 @@ internal class SpatialTrackingBridge {
                     rightPinchPos = rootEntity.convertPositionFrom(it.pinchPose.position, null)
                     rightPinchValue = it.pinchValue
                     hasRightPinch = rightPinchPos.isFinite()
+                    if (hasRightPinch) rightTipDist = tipDistance(data.right)
                 }
             }
         }
@@ -103,6 +116,18 @@ internal class SpatialTrackingBridge {
         }
     }
 
+    private fun tipDistance(pose: HandPose?): Float {
+        if (pose == null) return Float.NaN
+        val thumb = pose.joint(HandJoint.Index.THUMB_TIP)?.position ?: return Float.NaN
+        val index = pose.joint(HandJoint.Index.INDEX_TIP)?.position ?: return Float.NaN
+        val dx = thumb.x - index.x
+        val dy = thumb.y - index.y
+        val dz = thumb.z - index.z
+        if (!dx.isFinite() || !dy.isFinite() || !dz.isFinite()) return Float.NaN
+        val d = sqrt(dx * dx + dy * dy + dz * dz)
+        return if (d.isFinite()) d else Float.NaN
+    }
+
     private fun invalidate() {
         hasHeadPose = false
         hasEyeGaze = false
@@ -110,6 +135,8 @@ internal class SpatialTrackingBridge {
         hasRightPinch = false
         leftPinchValue = 0f
         rightPinchValue = 0f
+        leftTipDist = Float.NaN
+        rightTipDist = Float.NaN
     }
 
     fun stop() {

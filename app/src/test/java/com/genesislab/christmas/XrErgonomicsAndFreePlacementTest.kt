@@ -184,6 +184,222 @@ class XrErgonomicsAndFreePlacementTest {
         assertEquals(moved, ChristmasGameStore(catalog, ChristmasSaveRepo(file)).snapshot.creatures.single())
     }
 
+    @Test fun pokeInteractionIsBlockedFromGrabbing() {
+        assertFalse(isGrabAllowedInteraction(isPoke = true))
+        assertTrue(isGrabAllowedInteraction(isPoke = false))
+    }
+
+    @Test fun openHandWithNoisyPinchNeverStartsGrab() {
+        val gate = PinchAssistGate()
+        assertFalse(PinchAssistGate.isPhysicallyPinched(valid = true, pinchValue = 0.90f, tipDist = 0.06f))
+        assertTrue(PinchAssistGate.isPhysicallyOpen(valid = true, pinchValue = 0.90f, tipDist = 0.06f))
+        var now = 1000L
+        repeat(20) {
+            assertEquals(
+                PinchAssistGate.PinchAction.NONE,
+                gate.update(valid = true, pinchValue = 0.90f, tipDist = 0.06f, dt = 0.02f, nowMs = now, externalDragActive = false),
+            )
+            now += 20L
+        }
+    }
+
+    @Test fun unarmedHandStartingPinchedNeverStartsUntilOpen() {
+        val gate = PinchAssistGate()
+        var now = 0L
+        repeat(10) {
+            assertEquals(
+                PinchAssistGate.PinchAction.NONE,
+                gate.update(valid = true, pinchValue = 0.98f, tipDist = 0.015f, dt = 0.02f, nowMs = now, externalDragActive = false),
+            )
+            now += 20L
+        }
+        // Only 60ms open is insufficient (needs >= 80ms).
+        repeat(2) {
+            assertEquals(
+                PinchAssistGate.PinchAction.NONE,
+                gate.update(valid = true, pinchValue = 0.10f, tipDist = 0.060f, dt = 0.03f, nowMs = now, externalDragActive = false),
+            )
+            now += 30L
+        }
+        repeat(10) {
+            assertEquals(
+                PinchAssistGate.PinchAction.NONE,
+                gate.update(valid = true, pinchValue = 0.98f, tipDist = 0.015f, dt = 0.02f, nowMs = now, externalDragActive = false),
+            )
+            now += 20L
+        }
+        // Open >= 80ms arms the gate, then pinch >= 60ms triggers START.
+        repeat(3) {
+            assertEquals(
+                PinchAssistGate.PinchAction.NONE,
+                gate.update(valid = true, pinchValue = 0.10f, tipDist = 0.060f, dt = 0.03f, nowMs = now, externalDragActive = false),
+            )
+            now += 30L
+        }
+        assertEquals(
+            PinchAssistGate.PinchAction.NONE,
+            gate.update(valid = true, pinchValue = 0.95f, tipDist = 0.018f, dt = 0.04f, nowMs = now, externalDragActive = false),
+        )
+        now += 40L
+        assertEquals(
+            PinchAssistGate.PinchAction.START,
+            gate.update(valid = true, pinchValue = 0.95f, tipDist = 0.018f, dt = 0.03f, nowMs = now, externalDragActive = false),
+        )
+    }
+
+    @Test fun cleanOpenThenPinchStartsExactlyOnce() {
+        val gate = PinchAssistGate()
+        var now = 0L
+        repeat(5) {
+            assertEquals(
+                PinchAssistGate.PinchAction.NONE,
+                gate.update(valid = true, pinchValue = 0.20f, tipDist = 0.055f, dt = 0.02f, nowMs = now, externalDragActive = false),
+            )
+            now += 20L
+        }
+        assertEquals(
+            PinchAssistGate.PinchAction.NONE,
+            gate.update(valid = true, pinchValue = 0.88f, tipDist = 0.025f, dt = 0.05f, nowMs = now, externalDragActive = false),
+        )
+        now += 50L
+        assertEquals(
+            PinchAssistGate.PinchAction.START,
+            gate.update(valid = true, pinchValue = 0.88f, tipDist = 0.025f, dt = 0.02f, nowMs = now, externalDragActive = false),
+        )
+        now += 20L
+        repeat(10) {
+            assertEquals(
+                PinchAssistGate.PinchAction.NONE,
+                gate.update(valid = true, pinchValue = 0.96f, tipDist = 0.012f, dt = 0.02f, nowMs = now, externalDragActive = false),
+            )
+            now += 20L
+        }
+    }
+
+    @Test fun nanTipDistRequiresHigherPinchThresholdAfterOpenArm() {
+        val gate = PinchAssistGate()
+        var now = 0L
+        repeat(5) {
+            assertEquals(
+                PinchAssistGate.PinchAction.NONE,
+                gate.update(valid = true, pinchValue = 0.30f, tipDist = Float.NaN, dt = 0.02f, nowMs = now, externalDragActive = false),
+            )
+            now += 20L
+        }
+        assertFalse(PinchAssistGate.isPhysicallyPinched(valid = true, pinchValue = 0.91f, tipDist = Float.NaN))
+        assertTrue(PinchAssistGate.isPhysicallyPinched(valid = true, pinchValue = 0.92f, tipDist = Float.NaN))
+        repeat(10) {
+            assertEquals(
+                PinchAssistGate.PinchAction.NONE,
+                gate.update(valid = true, pinchValue = 0.91f, tipDist = Float.NaN, dt = 0.02f, nowMs = now, externalDragActive = false),
+            )
+            now += 20L
+        }
+        assertEquals(
+            PinchAssistGate.PinchAction.NONE,
+            gate.update(valid = true, pinchValue = 0.92f, tipDist = Float.NaN, dt = 0.04f, nowMs = now, externalDragActive = false),
+        )
+        now += 40L
+        assertEquals(
+            PinchAssistGate.PinchAction.START,
+            gate.update(valid = true, pinchValue = 0.92f, tipDist = Float.NaN, dt = 0.03f, nowMs = now, externalDragActive = false),
+        )
+    }
+
+    @Test fun releaseEnforcesCooldownAndOpenRearmBeforeNextStart() {
+        fun startHolding(gate: PinchAssistGate, startMs: Long): Long {
+            var now = startMs
+            repeat(5) {
+                assertEquals(
+                    PinchAssistGate.PinchAction.NONE,
+                    gate.update(true, 0.20f, 0.055f, 0.02f, now, false),
+                )
+                now += 20L
+            }
+            assertEquals(PinchAssistGate.PinchAction.NONE, gate.update(true, 0.95f, 0.020f, 0.04f, now, false))
+            now += 40L
+            assertEquals(PinchAssistGate.PinchAction.START, gate.update(true, 0.95f, 0.020f, 0.03f, now, false))
+            return now + 30L
+        }
+
+        // Case 1: release via fingertip distance >= 0.036f even with high pinchValue.
+        val gateByDist = PinchAssistGate()
+        var now = startHolding(gateByDist, 0L)
+        val releaseAt = now
+        assertEquals(PinchAssistGate.PinchAction.RELEASE, gateByDist.update(true, 0.90f, 0.036f, 0.02f, releaseAt, false))
+        // During 350ms cooldown even open + pinch must not start.
+        now = releaseAt + 200L
+        repeat(6) {
+            assertEquals(PinchAssistGate.PinchAction.NONE, gateByDist.update(true, 0.10f, 0.060f, 0.02f, now, false))
+            now += 20L
+        }
+        // At releaseAt + 349ms still in cooldown.
+        assertEquals(PinchAssistGate.PinchAction.NONE, gateByDist.update(true, 0.10f, 0.060f, 0.02f, releaseAt + 349L, false))
+        // After cooldown ends, pinched hand without open re-arm still cannot start.
+        now = releaseAt + 350L
+        repeat(5) {
+            assertEquals(PinchAssistGate.PinchAction.NONE, gateByDist.update(true, 0.95f, 0.015f, 0.02f, now, false))
+            now += 20L
+        }
+        // After cooldown + open >= 80ms + pinch >= 60ms, START fires again.
+        startHolding(gateByDist, now)
+
+        // Case 2: release via pinchValue <= 0.50f even with small tipDist.
+        val gateByVal = PinchAssistGate()
+        now = startHolding(gateByVal, 1000L)
+        assertEquals(PinchAssistGate.PinchAction.RELEASE, gateByVal.update(true, 0.50f, 0.020f, 0.02f, now, false))
+    }
+
+    @Test fun notifyExternalDragEndedBlocksImmediateRegrab() {
+        val gate = PinchAssistGate()
+        // Arm first, then simulate external drag start/end.
+        var now = 0L
+        repeat(5) {
+            assertEquals(PinchAssistGate.PinchAction.NONE, gate.update(true, 0.10f, 0.060f, 0.02f, now, false))
+            now += 20L
+        }
+        gate.notifyExternalDragEnded(now)
+        val endedAt = now
+        // Immediately after release with hand still pinched: blocked for cooldown + open latch.
+        now = endedAt + 20L
+        repeat(20) {
+            assertEquals(PinchAssistGate.PinchAction.NONE, gate.update(true, 0.96f, 0.015f, 0.02f, now, false))
+            now += 20L
+        }
+        // Even well past 350ms, still blocked until open >= 80ms.
+        assertTrue(now > endedAt + 350L)
+        assertEquals(PinchAssistGate.PinchAction.NONE, gate.update(true, 0.96f, 0.015f, 0.08f, now, false))
+        now += 80L
+        // Open >= 80ms then pinch >= 60ms finally allows START.
+        repeat(3) {
+            assertEquals(PinchAssistGate.PinchAction.NONE, gate.update(true, 0.10f, 0.060f, 0.03f, now, false))
+            now += 30L
+        }
+        assertEquals(PinchAssistGate.PinchAction.NONE, gate.update(true, 0.95f, 0.018f, 0.04f, now, false))
+        now += 40L
+        assertEquals(PinchAssistGate.PinchAction.START, gate.update(true, 0.95f, 0.018f, 0.03f, now, false))
+    }
+
+    @Test fun externalDragActiveReleasesActiveHoldAndResetsGate() {
+        val gate = PinchAssistGate()
+        var now = 0L
+        repeat(5) {
+            assertEquals(PinchAssistGate.PinchAction.NONE, gate.update(true, 0.10f, 0.060f, 0.02f, now, false))
+            now += 20L
+        }
+        assertEquals(PinchAssistGate.PinchAction.NONE, gate.update(true, 0.95f, 0.018f, 0.04f, now, false))
+        now += 40L
+        assertEquals(PinchAssistGate.PinchAction.START, gate.update(true, 0.95f, 0.018f, 0.03f, now, false))
+        now += 30L
+        assertEquals(PinchAssistGate.PinchAction.RELEASE, gate.update(true, 0.95f, 0.018f, 0.02f, now, true))
+        gate.reset()
+        now += 20L
+        repeat(5) {
+            assertEquals(PinchAssistGate.PinchAction.NONE, gate.update(true, 0.95f, 0.018f, 0.02f, now, false))
+            now += 20L
+        }
+    }
+
     companion object {
         private val catalog = ChristmasCatalog.fromStream(File("src/main/assets", ChristmasCatalog.ASSET_PATH).inputStream())
     }

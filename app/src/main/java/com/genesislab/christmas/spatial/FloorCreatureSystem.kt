@@ -90,9 +90,10 @@ internal class FloorCreatureSystem(
     private var tossCursor = 0
     private var frameIndex = 0
     fun probe(probe: TargetProbe) {
+        val reach = if (probe.gaze) .22f else .11f
         for (i in actors.indices) {
             val a = actors[i]
-            if (a.eligible) probe.consider(a.hit, a.x, a.baseY + a.height * .5f, a.z, .22f, a.height * .58f)
+            if (a.eligible) probe.consider(a.hit, a.x, a.baseY + a.height * .5f, a.z, reach, a.height * .58f)
         }
     }
 
