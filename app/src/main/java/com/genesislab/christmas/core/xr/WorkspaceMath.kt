@@ -61,21 +61,63 @@ object GazeForcePullMath {
     fun selectHandPosition(eyePos: Vec3, trackedPinchPos: Vec3?, devicePos: Vec3?): Vec3? {
         if (trackedPinchPos != null && trackedPinchPos.isFinite()) {
             val d = eyePos.distanceTo(trackedPinchPos)
-            if (d.isFinite() && d in 0.12f..1.45f) return trackedPinchPos
+            if (d.isFinite() && d in 0.14f..1.15f) return trackedPinchPos
         }
         if (devicePos != null && devicePos.isFinite() && devicePos.length() > 1e-3f) {
             val d = eyePos.distanceTo(devicePos)
-            if (d.isFinite() && d in 0.18f..1.45f) return devicePos
+            if (d.isFinite() && d in 0.18f..1.15f) return devicePos
         }
         return null
     }
 
     fun computeReelTarget(eyePos: Vec3, flatFwd: Vec3, handPos: Vec3?, sideSign: Float = 0f): Vec3 {
-        if (handPos != null && handPos.isFinite() && eyePos.distanceTo(handPos) in 0.12f..1.45f) {
+        if (handPos != null && handPos.isFinite() && eyePos.distanceTo(handPos) in 0.14f..1.15f) {
             return handPos
         }
         val right = Vec3(-flatFwd.z, 0f, flatFwd.x)
         return eyePos + flatFwd * 0.48f + right * (sideSign * 0.20f) + Vec3(0f, -0.22f, 0f)
+    }
+
+    /**
+     * Resolves a stage-space pull target guaranteed to lie in front of the user along their current sightline.
+     * Uses only verified HandTrackingProvider pinch coordinates inside the forward viewing cone, falling back to
+     * a comfortable arm's-reach hold point directly along the eye-to-object sightline so objects never fly away.
+     */
+    fun computeSafePullTarget(
+        eyePos: Vec3,
+        objectPos: Vec3,
+        trackedPinchPos: Vec3?,
+        floorY: Float,
+        bottomPivotOffset: Float = 0f,
+    ): Vec3 {
+        val safeFloor = if (floorY.isFinite()) floorY else 0f
+        if (!eyePos.isFinite() || !objectPos.isFinite()) return objectPos
+        val toObj = objectPos - eyePos
+        val dist = toObj.length()
+        val sightDir = if (dist.isFinite() && dist > 1e-4f) toObj * (1f / dist) else Vec3(0f, 0f, -1f)
+        if (trackedPinchPos != null && trackedPinchPos.isFinite()) {
+            val toHand = trackedPinchPos - eyePos
+            val handDist = toHand.length()
+            if (handDist.isFinite() && handDist in 0.15f..1.05f &&
+                trackedPinchPos.y in (safeFloor - 0.05f)..(eyePos.y + 0.45f)
+            ) {
+                val handDir = toHand * (1f / handDist)
+                if (handDir.dot(sightDir) >= 0.35f) {
+                    return Vec3(
+                        trackedPinchPos.x,
+                        (trackedPinchPos.y - bottomPivotOffset).coerceAtLeast(safeFloor),
+                        trackedPinchPos.z,
+                    )
+                }
+            }
+        }
+        val holdDist = if (dist.isFinite() && dist > 0.38f) minOf(0.58f, maxOf(0.38f, dist * 0.65f)) else 0.50f
+        val fallback = eyePos + sightDir * holdDist + Vec3(0f, -0.10f, 0f)
+        return Vec3(
+            fallback.x,
+            (fallback.y - bottomPivotOffset).coerceAtLeast(safeFloor),
+            fallback.z,
+        )
     }
 }
 
@@ -119,11 +161,11 @@ object TwoHandOrbMath {
 
 fun isGrabAllowedInteraction(isPoke: Boolean): Boolean = !isPoke
 
-/** Debounced fingertip-gated latch preventing open-hand false grabs and post-release re-grabs. */
+/** Debounced pinch latch allowing natural bare-hand pinches while preventing open-hand false grabs and post-release sticky loops. */
 class PinchAssistGate {
     enum class PinchAction { NONE, START, RELEASE }
 
-    private var armed = false
+    private var armed = true
     private var holding = false
     private var openDuration = 0f
     private var pinchDuration = 0f
@@ -177,8 +219,6 @@ class PinchAssistGate {
             return PinchAction.NONE
         }
         if (!valid) {
-            armed = false
-            openDuration = 0f
             pinchDuration = 0f
             return PinchAction.NONE
         }
@@ -215,7 +255,7 @@ class PinchAssistGate {
     }
 
     fun reset() {
-        armed = false
+        armed = true
         holding = false
         openDuration = 0f
         pinchDuration = 0f
@@ -223,22 +263,28 @@ class PinchAssistGate {
     }
 
     companion object {
-        const val OPEN_ARM_SECONDS = 0.08f
-        const val PINCH_HOLD_SECONDS = 0.06f
-        const val RELEASE_COOLDOWN_MS = 350L
+        const val OPEN_ARM_SECONDS = 0.06f
+        const val PINCH_HOLD_SECONDS = 0.035f
+        const val RELEASE_COOLDOWN_MS = 300L
+        private const val MIN_VALID_TIP_METERS = 0.002f
+        private const val MAX_VALID_TIP_METERS = 0.25f
+        private const val WIDE_OPEN_VETO_METERS = 0.058f
+        private const val RELEASE_OPEN_METERS = 0.055f
+        private const val REARM_OPEN_METERS = 0.046f
+
+        private fun isValidTipMeters(tipDist: Float): Boolean =
+            tipDist.isFinite() && tipDist in MIN_VALID_TIP_METERS..MAX_VALID_TIP_METERS
 
         fun isPhysicallyPinched(valid: Boolean, pinchValue: Float, tipDist: Float): Boolean =
-            valid && pinchValue.isFinite() && (
-                if (tipDist.isFinite()) pinchValue >= 0.88f && tipDist <= 0.025f
-                else pinchValue >= 0.92f
-            )
+            valid && pinchValue.isFinite() && pinchValue >= 0.78f &&
+                !(isValidTipMeters(tipDist) && tipDist >= WIDE_OPEN_VETO_METERS)
 
         fun isPhysicallyOpen(valid: Boolean, pinchValue: Float, tipDist: Float): Boolean =
-            !valid || !pinchValue.isFinite() || pinchValue <= 0.35f ||
-                (tipDist.isFinite() && tipDist >= 0.042f)
+            !valid || !pinchValue.isFinite() || pinchValue <= 0.48f ||
+                (isValidTipMeters(tipDist) && tipDist >= REARM_OPEN_METERS)
 
         fun shouldRelease(valid: Boolean, pinchValue: Float, tipDist: Float): Boolean =
-            !valid || !pinchValue.isFinite() || pinchValue <= 0.50f ||
-                (tipDist.isFinite() && tipDist >= 0.036f)
+            !valid || !pinchValue.isFinite() || pinchValue <= 0.52f ||
+                (isValidTipMeters(tipDist) && tipDist >= RELEASE_OPEN_METERS)
     }
 }

@@ -39,8 +39,11 @@ import com.genesislab.christmas.core.model.GameEvent
 import com.genesislab.christmas.core.model.GameSnapshot
 import com.genesislab.christmas.core.model.SpatialRole
 import com.genesislab.christmas.core.xr.isGrabAllowedInteraction
+import com.genesislab.christmas.platform.SpatialApplication
 import com.genesislab.christmas.spatial.ChristmasSceneController
+import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
@@ -79,6 +82,7 @@ private fun cappedDelta(x: Float, y: Float, z: Float): Vector3 {
 private class StageOwner {
     val bridgeToken = Any()
     var controller by mutableStateOf<ChristmasSceneController?>(null)
+    var content: SpatialViewContent? = null
     var closed = false
 }
 
@@ -109,6 +113,7 @@ fun HomeStage() {
     DisposableEffect(stage) {
         onDispose {
             stage.closed = true
+            stage.content = null
             ChristmasUiBridge.detachController(stage.bridgeToken)
             stage.controller?.dispose()
             stage.controller = null
@@ -134,8 +139,28 @@ fun HomeStage() {
         modifier = Modifier.fillMaxSize()
             .pointerInput(ctx, stage, density, converter) {
                 val tracks = LinkedHashMap<Long, PointerTrack>()
-                fun delta(at: Offset3D, last: Offset3D) = cappedDelta(
-                    metres(at.x - last.x), -metres(at.y - last.y), metres(at.z - last.z))
+                val pokeHover = LinkedHashMap<Long, Entity>()
+                fun delta(at: Offset3D, last: Offset3D): Vector3 {
+                    val dx = at.x - last.x
+                    val dy = at.y - last.y
+                    val dz = at.z - last.z
+                    val viewContent = stage.content
+                    if (viewContent != null) {
+                        val converted = runCatching {
+                            val space = viewContent.localSpatialCoordinateSpace
+                            val origin = viewContent.convertPosition(Vector3.ZERO, ViewCoordinateSpace.Local, space)
+                            val end = viewContent.convertPosition(Vector3(dx, dy, dz), ViewCoordinateSpace.Local, space)
+                            if (origin.isFinite() && end.isFinite()) {
+                                cappedDelta(end.x - origin.x, end.y - origin.y, end.z - origin.z)
+                            } else {
+                                null
+                            }
+                        }.getOrNull()
+                        if (converted != null) return converted
+                    }
+                    // ViewCoordinateSpace is left-handed (+X right, +Y down, +Z away); Stage is right-handed (+Y up, +Z toward user).
+                    return cappedDelta(metres(dx), -metres(dy), -metres(dz))
+                }
                 fun finish(id: Long, track: PointerTrack, now: Long) {
                     val ctrl = stage.controller ?: return
                     if (!track.movedPastSlop && now - track.downTimeMs in 0L until 340L)
@@ -153,21 +178,34 @@ fun HomeStage() {
                         for (track in tracks.values) track.seen = false
                         val now = batch.maxOfOrNull { it.uptimeMillis } ?: android.os.SystemClock.uptimeMillis()
                         for (info in batch) {
-                            if (!isGrabAllowedInteraction(info.kind == InteractionKind.Poke)) continue
                             val id = info.pointerId.value
                             val pos = info.position3D
                             val device = info.inputDevicePose.rawPosition
                             val track = tracks[id]
                             if (!info.pressed || info.isUpEvent()) {
+                                pokeHover.remove(id)
                                 if (track != null) {
                                     tracks.remove(id)
                                     finish(id, track, info.uptimeMillis)
                                 }
                                 continue
                             }
+                            if (!isGrabAllowedInteraction(info.kind == InteractionKind.Poke)) {
+                                // Open finger entered or remained inside a collider without pinching:
+                                // release any active pinch immediately and remember target in case thumb+index pinch next.
+                                if (track != null) {
+                                    tracks.remove(id)
+                                    pokeHover[id] = track.targetEntity
+                                    finish(id, track, info.uptimeMillis)
+                                } else {
+                                    info.targetedEntity?.let { pokeHover[id] = it }
+                                }
+                                continue
+                            }
                             if (track == null) {
-                                if (!info.isDownEvent()) continue
-                                val target = info.targetedEntity ?: continue
+                                val promotedFromPoke = pokeHover.remove(id)
+                                if (!info.isDownEvent() && promotedFromPoke == null) continue
+                                val target = info.targetedEntity ?: promotedFromPoke ?: continue
                                 val devicePos = if (device.x.isFinite() && device.y.isFinite() && device.z.isFinite()) {
                                     Vector3(device.x, device.y, device.z)
                                 } else {
@@ -190,22 +228,17 @@ fun HomeStage() {
                             track.lastPos3D = pos
                             track.lastDevicePos3D = device
                             if (!track.movedPastSlop) {
-                                track.cumulativeDistMeters += maxOf(
-                                    sqrt(movement.x * movement.x + movement.y * movement.y + movement.z * movement.z),
-                                    sqrt(hand.x * hand.x + hand.y * hand.y + hand.z * hand.z))
+                                track.cumulativeDistMeters += sqrt(
+                                    movement.x * movement.x + movement.y * movement.y + movement.z * movement.z
+                                )
                                 track.initialDeviceDelta = track.initialDeviceDelta + hand
-                                if (track.cumulativeDistMeters < .014f) continue
+                                if (track.cumulativeDistMeters < .010f) continue
                                 track.movedPastSlop = true
                                 movement = delta(pos, track.downPos3D)
                                 val initial = track.initialDeviceDelta
                                 hand = cappedDelta(initial.x, initial.y, initial.z)
                             }
-                            val liveDevicePos = if (device.x.isFinite() && device.y.isFinite() && device.z.isFinite()) {
-                                Vector3(device.x, device.y, device.z)
-                            } else {
-                                Vector3.ZERO
-                            }
-                            ctrl.onPointerMove(id, movement, hand, liveDevicePos)
+                            ctrl.onPointerMove(id, movement, hand)
                         }
                         val iterator = tracks.entries.iterator()
                         while (iterator.hasNext()) {
@@ -236,13 +269,14 @@ fun HomeStage() {
         },
         initial = { content, panels ->
             if (!stage.closed && stage.controller == null) {
+                stage.content = content
                 val ctrl = ChristmasSceneController(ctx)
                 stage.controller = ctrl
                 val dockHalfHeightMeters = converter.dpToLength(368.dp, LengthUnit.Meters) * 0.5f
                 ctrl.attachToView(content, panels.entity("christmas_dock"), panels.entity("christmas_finale_caption"), dockHalfHeightMeters)
                 ctrl.start(scope)
                 ChristmasUiBridge.attachController(stage.bridgeToken, ctrl)
-                ctrl.requestRoomPermissionIfNeeded(ctx.findActivity())
+                ctrl.requestRoomPermissionIfNeeded(ctx.findActivity() ?: SpatialApplication.currentActivity())
             }
         },
     )
