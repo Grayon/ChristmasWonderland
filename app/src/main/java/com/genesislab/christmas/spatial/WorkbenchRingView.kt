@@ -35,7 +35,9 @@ internal class WorkbenchRingView(
     private var c = 1f
     private var s = 0f
     private val handleOffset = Vector3(0f, -.012f, .275f)
-    private val trashOffset = Vector3(.39f, -.050f, -.03f)
+    // Placed low and well to the outer front-right of the turntable so crafting & forward throws never touch it,
+    // while aligning naturally with the 14-28cm hand-front hold depth when intentionally discarding a room item.
+    private val trashOffset = Vector3(.56f, -.180f, -.16f)
     private val handle = resources.moveHandle(anchorRoot, "workbench_move_handle", "拖动调整合成台位置",
         Vector3(.26f, .055f, .065f))
     val handleEntities = setOf(handle)
@@ -128,7 +130,7 @@ internal class WorkbenchRingView(
 
     private fun mountTrashBin() {
         trashBin.transform().setPosition(trashOffset)
-        resources.attachInteractiveHitBox(trashBin, resources.sphereShape(.098f), "魔法回收桶", "拖入此处丢弃多余物品")
+        // Pure visual receptacle (no CollisionComponent) so it never intercepts pointer rays or nearby orb grabs.
         // SDK torus meshes lie in the horizontal XZ plane by default (matching drop_reticle and holly_ring).
         trashVisual.part("bin_pedestal", resources.torus(.062f, .006f), resources.pbr(GOLD, emissive = true), y = -.066f)
         trashVisual.part("bin_lower", resources.cylinder, resources.pbr("#8E1E32"), .116f, .070f, .116f, y = -.031f)

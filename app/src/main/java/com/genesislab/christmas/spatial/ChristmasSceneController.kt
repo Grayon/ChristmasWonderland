@@ -170,6 +170,7 @@ class ChristmasSceneController(private val context: Context) {
         var visualSpan = .10f
         var bottomPivotOffset = 0f
         var minFloorClearance = 0f
+        var trashHoverSec = 0f
         var pending = Vector3.ZERO
     }
     private class Pinch(val id: Long) {
@@ -656,60 +657,37 @@ class ChristmasSceneController(private val context: Context) {
         moveObject(drag, clampStep(delta, 0.35f))
     }
 
-    private fun segmentDistSquaredToPoint(a: Vector3, b: Vector3, p: Vector3): Float {
-        val abx = b.x - a.x
-        val aby = b.y - a.y
-        val abz = b.z - a.z
-        val len2 = abx * abx + aby * aby + abz * abz
-        if (!len2.isFinite() || len2 < 1e-8f) return distanceSquared(a, p)
-        val t = (((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / len2).coerceIn(0f, 1f)
-        val cx = a.x + abx * t
-        val cy = a.y + aby * t
-        val cz = a.z + abz * t
-        val dx = p.x - cx
-        val dy = p.y - cy
-        val dz = p.z - cz
-        return dx * dx + dy * dy + dz * dz
+    private fun isOverTrashMouth(drag: ActiveDrag): Boolean {
+        val bench = workbench ?: return false
+        // NEVER absorb workbench orbs! Only already-placed room props and creatures can be discarded in the trash bin.
+        if (drag.type != DragKind.PROP && drag.type != DragKind.CREATURE) return false
+        // Never arm trash capture while an item is still reeling toward the user's hand.
+        if (drag.reelActive) return false
+        val bin = bench.trashBinMouthWorld().vec()
+        val rawPos = position(drag) ?: return false
+        val rawVec = rawPos.vec()
+        val centerVec = Vec3(rawPos.x, rawPos.y + drag.bottomPivotOffset * .5f, rawPos.z)
+        return TrashBinCaptureMath.isOverBinMouth(rawVec, bin) ||
+            TrashBinCaptureMath.isOverBinMouth(centerVec, bin)
     }
 
-    private fun isInTrashCaptureZone(drag: ActiveDrag, predictedEnd: Vector3? = null): Boolean {
-        val bench = workbench ?: return false
-        if (drag.type != DragKind.ORB && drag.type != DragKind.PROP && drag.type != DragKind.CREATURE) return false
-        val bin = bench.trashBinMouthWorld()
-        val rawPos = position(drag) ?: return false
-        val centerPos = Vector3(rawPos.x, rawPos.y + drag.bottomPivotOffset * .5f, rawPos.z)
-        val directRadius = if (drag.type == DragKind.ORB) .165f else .29f
-        if (distanceSquared(centerPos, bin) <= directRadius * directRadius ||
-            distanceSquared(rawPos, bin) <= directRadius * directRadius
-        ) return true
-        // When holding a large prop/creature presented in front of the hand, bringing your pinching hand
-        // directly over the trash bin also counts so you don't have to back up to hit the bin!
-        if (drag.type != DragKind.ORB) {
-            pinchPosition(drag.hand)?.let { handPos ->
-                if (distanceSquared(handPos, bin) <= .20f * .20f) return true
-            }
-        }
-        if (predictedEnd != null && predictedEnd !== rawPos) {
-            val throwRadius = if (drag.type == DragKind.ORB) .24f else .36f
-            if (segmentDistSquaredToPoint(centerPos, predictedEnd, bin) <= throwRadius * throwRadius) return true
-        }
-        return false
-    }
+    private fun isTrashArmed(drag: ActiveDrag): Boolean =
+        isOverTrashMouth(drag) && drag.trashHoverSec >= TrashBinCaptureMath.ARM_DWELL_SECONDS
 
     private fun updateTrashAndOrbDropPreview() {
         val bench = workbench ?: return
-        var anyTrash = false
+        var anyTrashArmed = false
         var previewOrbDrag: ActiveDrag? = null
         for (d in frameDrags) {
             if (!d.engaged) continue
-            if (isInTrashCaptureZone(d)) {
-                anyTrash = true
+            if (isTrashArmed(d)) {
+                anyTrashArmed = true
             } else if (d.type == DragKind.ORB && bench.outsideRing(d.id) && bench.partnerId(d.id) == null) {
                 previewOrbDrag = d
             }
         }
-        bench.setTrashHighlight(anyTrash)
-        if (anyTrash) {
+        bench.setTrashHighlight(anyTrashArmed)
+        if (anyTrashArmed) {
             world?.setSnapHighlight(null)
             world?.hideExternalDropPreview()
             return
@@ -900,14 +878,6 @@ class ChristmasSceneController(private val context: Context) {
                 val ceiling = snapshot.room.ceilingHeight(floor)
                 val releaseWorld = bench.draggedWorldPosition(pointerId)
                 val predicted = bench.predictedOrbDropWorld(pointerId, floor, ceiling)
-                if (isInTrashCaptureZone(drag, predicted?.first)) {
-                    bench.release(pointerId)
-                    updateTrashAndOrbDropPreview()
-                    bench.celebrateTrashDiscard()
-                    audioEngine.play(ChristmasCue.GIFT_OPEN)
-                    ChristmasRuntime.dispatch(GameCommand.DiscardOrb(id))
-                    return
-                }
                 bench.partnerId(pointerId)?.let {
                     updateTrashAndOrbDropPreview()
                     return combine(pointerId, it)
@@ -954,8 +924,11 @@ class ChristmasSceneController(private val context: Context) {
                     return
                 }
                 val propId = renderer.draggedPropId(pointerId)
-                val predicted = renderer.predictDragDropWorld(pointerId, snapshot.room)
-                if (propId != null && isInTrashCaptureZone(drag, predicted)) {
+                val speed = renderer.releaseSpeedMps(pointerId)
+                if (propId != null && TrashBinCaptureMath.shouldDisposeOnRelease(
+                        drag.trashHoverSec, isOverTrashMouth(drag), speed,
+                    )
+                ) {
                     renderer.cancelDrag(pointerId)
                     updateTrashAndOrbDropPreview()
                     ChristmasRuntime.dispatch(GameCommand.RemoveProp(propId))
@@ -971,7 +944,11 @@ class ChristmasSceneController(private val context: Context) {
             }
             DragKind.CREATURE -> {
                 val sys = creatures ?: return
-                if (!cancel && isInTrashCaptureZone(drag, sys.predictHeldDropWorld(pointerId))) {
+                val speed = sys.releaseSpeedMps(pointerId)
+                if (!cancel && TrashBinCaptureMath.shouldDisposeOnRelease(
+                        drag.trashHoverSec, isOverTrashMouth(drag), speed,
+                    )
+                ) {
                     val creatureId = sys.cancelGrabForDisposal(pointerId)
                     updateTrashAndOrbDropPreview()
                     if (creatureId != null) ChristmasRuntime.dispatch(GameCommand.RemoveCreature(creatureId))
@@ -1341,6 +1318,16 @@ class ChristmasSceneController(private val context: Context) {
                         moveObject(drag, clampStep(raw, 0.20f))
                     }
                 }
+            }
+            if (drag.type == DragKind.PROP || drag.type == DragKind.CREATURE) {
+                val wasArmed = drag.trashHoverSec >= TrashBinCaptureMath.ARM_DWELL_SECONDS
+                if (isOverTrashMouth(drag)) {
+                    drag.trashHoverSec += dt
+                } else {
+                    drag.trashHoverSec = 0f
+                }
+                val nowArmed = drag.trashHoverSec >= TrashBinCaptureMath.ARM_DWELL_SECONDS
+                if (wasArmed != nowArmed) updateTrashAndOrbDropPreview()
             }
         }
         if (inputEnabled) {

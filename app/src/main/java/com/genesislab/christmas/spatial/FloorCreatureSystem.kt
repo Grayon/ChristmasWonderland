@@ -99,11 +99,14 @@ internal class FloorCreatureSystem(
 
     fun beginGrab(pointerId: Long, creatureId: Long): Boolean {
         val actor = actors.find { it.state.creatureId == creatureId } ?: return false
-        if (pointerId in heldActors || heldActors.containsValue(actor)) return false
+        // Do not snag a newly synthesized creature while it is still flying out from the workbench to the floor.
+        if (!actor.eligible || pointerId in heldActors || heldActors.containsValue(actor)) return false
         heldActors[pointerId] = actor
         actor.grab()
         return true
     }
+
+    fun releaseSpeedMps(pointerId: Long): Float = heldActors[pointerId]?.currentReleaseSpeedMps() ?: 0f
 
     fun draggedPosition(pointerId: Long) = heldActors[pointerId]?.let { Vector3(it.x, it.baseY, it.z) }
 
@@ -929,6 +932,14 @@ internal class FloorCreatureSystem(
         }
 
         private fun throwSpeed() = sqrt(throwVx * throwVx + throwVy * throwVy + throwVz * throwVz)
+
+        fun currentReleaseSpeedMps(): Float {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastDragUptimeMs > 240L) return 0f
+            val curSpeed = throwSpeed()
+            val peakSpeed = sqrt(peakThrowVx * peakThrowVx + peakThrowVy * peakThrowVy + peakThrowVz * peakThrowVz)
+            return if (now - peakThrowUptimeMs <= 160L && peakSpeed > curSpeed) peakSpeed else curSpeed
+        }
 
         fun predictDropWorld(): Vector3 {
             val now = SystemClock.uptimeMillis()

@@ -189,6 +189,29 @@ object TwoHandOrbMath {
     fun shouldCombineOnRelease(dist: Float) = dist < .18f
 }
 
+object TrashBinCaptureMath {
+    const val MOUTH_RADIUS_METERS = 0.14f
+    const val MOUTH_MIN_DY_METERS = -0.10f
+    const val MOUTH_MAX_DY_METERS = 0.20f
+    const val ARM_DWELL_SECONDS = 0.22f
+    const val MAX_DROP_SPEED_MPS = 1.05f
+
+    /** Strict cylindrical mouth check right above the trash bin rim (never a wide sphere or trajectory pass-through). */
+    fun isOverBinMouth(itemPos: Vec3, binMouthPos: Vec3): Boolean {
+        if (!itemPos.isFinite() || !binMouthPos.isFinite()) return false
+        val dy = itemPos.y - binMouthPos.y
+        if (dy !in MOUTH_MIN_DY_METERS..MOUTH_MAX_DY_METERS) return false
+        val dx = itemPos.x - binMouthPos.x
+        val dz = itemPos.z - binMouthPos.z
+        return dx * dx + dz * dz <= MOUTH_RADIUS_METERS * MOUTH_RADIUS_METERS
+    }
+
+    fun shouldDisposeOnRelease(dwellSeconds: Float, overMouthNow: Boolean, releaseSpeedMps: Float): Boolean =
+        overMouthNow &&
+            dwellSeconds.isFinite() && dwellSeconds >= ARM_DWELL_SECONDS &&
+            (!releaseSpeedMps.isFinite() || releaseSpeedMps <= MAX_DROP_SPEED_MPS)
+}
+
 fun isGrabAllowedInteraction(isPoke: Boolean): Boolean = !isPoke
 
 /** Debounced pinch latch allowing natural bare-hand pinches while preventing open-hand false grabs and post-release sticky loops. */

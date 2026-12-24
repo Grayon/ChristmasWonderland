@@ -96,6 +96,15 @@ internal class RoomWorldRenderer(
         }
     }
 
+    fun releaseSpeedMps(pointerId: Long): Float {
+        val prop = draggedProps[pointerId] ?: return 0f
+        val now = SystemClock.uptimeMillis()
+        if (now - prop.lastDragMs > 240L) return 0f
+        val curSpeed = sqrt(prop.throwVx * prop.throwVx + prop.throwVy * prop.throwVy + prop.throwVz * prop.throwVz)
+        val peakSpeed = sqrt(prop.peakVx * prop.peakVx + prop.peakVy * prop.peakVy + prop.peakVz * prop.peakVz)
+        return if (now - prop.peakTimeMs <= 160L && peakSpeed > curSpeed) peakSpeed else curSpeed
+    }
+
     fun predictDragDropWorld(pointerId: Long, room: RoomSnapshot): Vector3? {
         val prop = draggedProps[pointerId] ?: return null
         val now = SystemClock.uptimeMillis()
@@ -125,7 +134,8 @@ internal class RoomWorldRenderer(
         val reach = if (probe.gaze) .22f else .16f
         for (i in props.indices) {
             val prop = props[i]
-            if (prop.pointer != null) continue
+            // Protect newly synthesized props while flying out from the workbench so hands don't snag them mid-launch.
+            if (prop.pointer != null || prop.inFlight) continue
             val p = prop.location
             val dy = if (prop.size.pivot == Pivot.BOTTOM_CENTER) prop.size.h * prop.scale * .5f else 0f
             probe.consider(prop.hit, p.x, p.y + dy, p.z, reach, prop.size.span * prop.scale * .56f)
@@ -178,7 +188,7 @@ internal class RoomWorldRenderer(
 
     fun beginDrag(pointerId: Long, propId: Long, room: RoomSnapshot): Boolean {
         val prop = props.find { it.data.propId == propId } ?: return false
-        if (prop.pointer != null || pointerId in draggedProps) return false
+        if (prop.inFlight || prop.pointer != null || pointerId in draggedProps) return false
         prop.path = null
         prop.inFlight = false
         prop.resetThrowState()

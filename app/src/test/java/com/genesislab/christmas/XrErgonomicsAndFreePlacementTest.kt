@@ -271,6 +271,24 @@ class XrErgonomicsAndFreePlacementTest {
             distFromHand in 0.14f..0.34f)
     }
 
+    @Test fun trashBinMouthRequiresTightMouthDwellAndRejectsBrushingOrFastThrows() {
+        val mouth = Vec3(0.58f, 0.68f, -0.56f)
+        // Right inside the 13.5cm mouth cylinder:
+        val inside = Vec3(0.58f + 0.08f, 0.68f + 0.05f, -0.56f - 0.04f)
+        assertTrue(TrashBinCaptureMath.isOverBinMouth(inside, mouth))
+        // Brushing 22cm beside the bin or 25cm above it (e.g. throwing an item into the room) is NOT inside the mouth!
+        assertFalse(TrashBinCaptureMath.isOverBinMouth(Vec3(0.58f - 0.22f, 0.68f, -0.56f), mouth))
+        assertFalse(TrashBinCaptureMath.isOverBinMouth(Vec3(0.58f, 0.68f + 0.25f, -0.56f), mouth))
+        assertFalse(TrashBinCaptureMath.isOverBinMouth(Vec3(0.58f, 0.68f - 0.15f, -0.56f), mouth))
+
+        // Brief brush-past (< 0.22s dwell) or fast flick-throw (> 1.05 m/s) NEVER disposes!
+        assertFalse(TrashBinCaptureMath.shouldDisposeOnRelease(dwellSeconds = 0.08f, overMouthNow = true, releaseSpeedMps = 0.1f))
+        assertFalse(TrashBinCaptureMath.shouldDisposeOnRelease(dwellSeconds = 0.30f, overMouthNow = true, releaseSpeedMps = 1.8f))
+        assertFalse(TrashBinCaptureMath.shouldDisposeOnRelease(dwellSeconds = 0.30f, overMouthNow = false, releaseSpeedMps = 0.1f))
+        // Intentional pause (>= 0.22s) over the bin mouth + gentle release disposes cleanly.
+        assertTrue(TrashBinCaptureMath.shouldDisposeOnRelease(dwellSeconds = 0.25f, overMouthNow = true, releaseSpeedMps = 0.3f))
+    }
+
     @Test fun candleBesideTableAndInsideObstacleSurvivesReloadAndRoomRefinement() {
         val file = files.newFile()
         fun open() = ChristmasGameStore(catalog, ChristmasSaveRepo(file))
