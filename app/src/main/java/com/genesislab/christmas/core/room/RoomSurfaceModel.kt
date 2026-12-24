@@ -84,22 +84,28 @@ internal fun RoomSnapshot.resolveFreeDrop(
     val floor = floorHeight()
     var best: ResolvedDrop? = null
     if (role == SpatialRole.WALL_DECOR) {
-        var nearest = .45f
-        for (i in surfaces.indices) {
-            val wall = surfaces[i]
+        val candidates = if (surfaces.any { it.category == WALL || it.category == WINDOW }) surfaces
+            else RoomSurfaceModel.withFallbacks(this).surfaces
+        var nearest = Float.MAX_VALUE
+        for (i in candidates.indices) {
+            val wall = candidates[i]
             if (wall.category != WALL && wall.category != WINDOW) continue
+            if (!wall.normal.isFinite() || wall.normal.length() < 1e-4f) continue
+            val n = wall.normal.normalized()
             val distance = wall.wallDistanceTo(p)
-            if (distance > nearest) continue
+            if (!distance.isFinite() || distance >= nearest) continue
             nearest = distance
-            val basis = WallBasis(wall.normal.normalized())
+            val basis = WallBasis(n)
             val d = p - wall.center
-            val u = d.dot(basis.right).coerceIn(-wall.width / 2, wall.width / 2)
-            val v = d.dot(basis.up).coerceIn(-wall.depth / 2, wall.depth / 2)
+            val halfW = (wall.width * .5f - .16f).coerceAtLeast(0f)
+            val halfH = (wall.depth * .5f - .16f).coerceAtLeast(0f)
+            val u = d.dot(basis.right).coerceIn(-halfW, halfW)
+            val v = d.dot(basis.up).coerceIn(-halfH, halfH)
             val q = wall.center + basis.right * u + basis.up * v
             val yaw = Math.toDegrees(kotlin.math.atan2(basis.normal.x, basis.normal.z).toDouble()).toFloat()
-            best = ResolvedDrop(wall.id, q + basis.normal * .015f, yaw)
+            best = ResolvedDrop(wall.id, q + basis.normal * .035f, yaw)
         }
-        return best ?: ResolvedDrop("wall_free", p, Float.NaN)
+        return best ?: ResolvedDrop("floor_free", p.copy(y = floor + .04f), Float.NaN)
     }
     val tableProp = role == TABLE_PROP
     if (tableProp) {
@@ -903,6 +909,12 @@ object RoomPlacementDirector {
             }
             // Retry overflow when a table appears, never just because a save was loaded.
             val overflow = newTable && prop.role == TABLE_PROP && after[prop.surfaceId]?.category == FLOOR
+            if (previous != null && !overflow && before[prop.surfaceId] != null &&
+                before[prop.surfaceId] == after[prop.surfaceId]
+            ) {
+                moved += prop
+                continue
+            }
             val aim = if (overflow) null else target(prop.surfaceId, prop.position)
             val preferred = findSlot(prop.role, prop.elementId, room, moved, emptyList(), aim)
             val slot = if (!preferred.available && aim != null && prop.role == TABLE_PROP)

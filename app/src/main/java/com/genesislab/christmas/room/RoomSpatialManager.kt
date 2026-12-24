@@ -45,9 +45,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAG = "ChristmasRoom"
-private const val PUBLISH_COOLDOWN_MS = 500L
-private const val PLANE_JITTER_METERS = 0.05f
-private const val PLANE_JITTER_YAW_DEG = 4f
+private const val PUBLISH_COOLDOWN_MS = 1500L
+private const val PLANE_JITTER_METERS = 0.12f
+private const val PLANE_JITTER_YAW_DEG = 8f
 private const val PLANE_NORMAL_COS_THRESHOLD = 0.996f
 const val PERMISSION_SPATIAL_DATA = "com.picovr.permission.SPATIAL_DATA"
 
@@ -178,7 +178,7 @@ class RoomSpatialManager {
             upsert = { anchor ->
                 val surface = anchor.toSurface(root)
                 val old = planes[anchor.anchorUUID]
-                // Ignore < 5cm pose/size micro-jitter without overwriting the published baseline.
+                // Ignore < 12cm pose/size micro-jitter without overwriting the published baseline.
                 if (old != null && !isSignificantSurfaceChange(old, surface)) return@AnchorFeed
                 planes[anchor.anchorUUID] = surface
                 if (old?.category != surface.category) {

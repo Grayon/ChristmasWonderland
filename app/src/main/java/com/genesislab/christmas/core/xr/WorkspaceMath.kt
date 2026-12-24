@@ -58,9 +58,57 @@ object GazeForcePullMath {
         return Result(delta, next, dist > 1.05f && next >= .08f)
     }
 
-    fun computeReelTarget(eyePos: Vec3, flatFwd: Vec3, handPos: Vec3?): Vec3 =
-        if (handPos != null && handPos.isFinite() && eyePos.distanceTo(handPos) in .25f..1.10f) handPos
-        else eyePos + flatFwd * .62f + Vec3(0f, -.14f, 0f)
+    fun selectHandPosition(eyePos: Vec3, trackedPinchPos: Vec3?, devicePos: Vec3?): Vec3? {
+        if (trackedPinchPos != null && trackedPinchPos.isFinite()) {
+            val d = eyePos.distanceTo(trackedPinchPos)
+            if (d.isFinite() && d in 0.12f..1.45f) return trackedPinchPos
+        }
+        if (devicePos != null && devicePos.isFinite() && devicePos.length() > 1e-3f) {
+            val d = eyePos.distanceTo(devicePos)
+            if (d.isFinite() && d in 0.18f..1.45f) return devicePos
+        }
+        return null
+    }
+
+    fun computeReelTarget(eyePos: Vec3, flatFwd: Vec3, handPos: Vec3?, sideSign: Float = 0f): Vec3 {
+        if (handPos != null && handPos.isFinite() && eyePos.distanceTo(handPos) in 0.12f..1.45f) {
+            return handPos
+        }
+        val right = Vec3(-flatFwd.z, 0f, flatFwd.x)
+        return eyePos + flatFwd * 0.48f + right * (sideSign * 0.20f) + Vec3(0f, -0.22f, 0f)
+    }
+}
+
+object GazeRaySelectMath {
+    const val MIN_DEPTH = 0.30f
+    const val MAX_DEPTH = 8.0f
+    const val DEPTH_OCCLUSION_MARGIN = 0.15f
+    const val CORRIDOR_SLOPE = 0.028f
+
+    fun rayHitDepth(
+        ox: Float, oy: Float, oz: Float,
+        dx: Float, dy: Float, dz: Float,
+        px: Float, py: Float, pz: Float,
+        visualRadius: Float,
+    ): Float {
+        val vx = px - ox
+        val vy = py - oy
+        val vz = pz - oz
+        val proj = vx * dx + vy * dy + vz * dz
+        if (!proj.isFinite() || proj !in MIN_DEPTH..MAX_DEPTH) return Float.POSITIVE_INFINITY
+        val d2 = vx * vx + vy * vy + vz * vz
+        if (!d2.isFinite()) return Float.POSITIVE_INFINITY
+        val perp2 = (d2 - proj * proj).coerceAtLeast(0f)
+        val r = visualRadius.coerceIn(0.065f, 0.24f) + proj * CORRIDOR_SLOPE
+        return if (perp2 <= r * r) proj else Float.POSITIVE_INFINITY
+    }
+
+    fun isBetterHit(candProj: Float, candPerp2: Float, bestProj: Float, bestPerp2: Float): Boolean {
+        if (!candProj.isFinite()) return false
+        if (!bestProj.isFinite()) return true
+        return candProj < bestProj - DEPTH_OCCLUSION_MARGIN ||
+            (kotlin.math.abs(candProj - bestProj) <= DEPTH_OCCLUSION_MARGIN && candPerp2 < bestPerp2)
+    }
 }
 
 object TwoHandOrbMath {

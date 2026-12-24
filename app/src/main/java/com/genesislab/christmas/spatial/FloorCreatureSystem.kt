@@ -570,6 +570,10 @@ internal class FloorCreatureSystem(
         private var throwVx = 0f
         private var throwVy = 0f
         private var throwVz = 0f
+        private var peakThrowVx = 0f
+        private var peakThrowVy = 0f
+        private var peakThrowVz = 0f
+        private var peakThrowUptimeMs = 0L
         private var throwPitch = 0f
         private var throwRoll = 0f
         private var throwSpin = 0f
@@ -863,6 +867,10 @@ internal class FloorCreatureSystem(
             landingHandler.removeCallbacks(reportLanding)
             liftOff(.14f)
             behavior = Behavior.HELD
+            peakThrowVx = 0f
+            peakThrowVy = 0f
+            peakThrowVz = 0f
+            peakThrowUptimeMs = 0L
             lastDragUptimeMs = SystemClock.uptimeMillis()
             stars.emit(Vector3(x, holdY, z), .14f, 8)
         }
@@ -874,20 +882,33 @@ internal class FloorCreatureSystem(
             val nextX = (holdX + delta.x).coerceIn(airX.min, airX.max)
             val nextY = (holdY + delta.y).coerceIn(state.floorY + .08f, state.floorY + 2f)
             val nextZ = (holdZ + delta.z).coerceIn(airZ.min, airZ.max)
-            throwVx = lerp(throwVx, (nextX - holdX) / dtSec, .40f)
-            throwVy = lerp(throwVy, (nextY - holdY) / dtSec, .40f)
-            throwVz = lerp(throwVz, (nextZ - holdZ) / dtSec, .40f)
             if (reeling) {
                 throwVx = 0f
                 throwVy = 0f
                 throwVz = 0f
-            }
-            val speed = throwSpeed()
-            if (speed > 6.5f) {
-                val limit = 6.5f / speed
-                throwVx *= limit
-                throwVy *= limit
-                throwVz *= limit
+                peakThrowVx = 0f
+                peakThrowVy = 0f
+                peakThrowVz = 0f
+                peakThrowUptimeMs = 0L
+            } else {
+                throwVx = lerp(throwVx, (nextX - holdX) / dtSec, .40f)
+                throwVy = lerp(throwVy, (nextY - holdY) / dtSec, .40f)
+                throwVz = lerp(throwVz, (nextZ - holdZ) / dtSec, .40f)
+                val speed = throwSpeed()
+                if (speed > 6.5f) {
+                    val limit = 6.5f / speed
+                    throwVx *= limit
+                    throwVy *= limit
+                    throwVz *= limit
+                }
+                val clampedSpeed = throwSpeed()
+                val peakSpeed = sqrt(peakThrowVx * peakThrowVx + peakThrowVy * peakThrowVy + peakThrowVz * peakThrowVz)
+                if (clampedSpeed >= peakSpeed || now - peakThrowUptimeMs > 140L) {
+                    peakThrowVx = throwVx
+                    peakThrowVy = throwVy
+                    peakThrowVz = throwVz
+                    peakThrowUptimeMs = now
+                }
             }
             holdX = nextX
             holdY = nextY
@@ -907,8 +928,16 @@ internal class FloorCreatureSystem(
                 arrive(from, .25f, 0f)
                 return
             }
-            val fresh = SystemClock.uptimeMillis() - lastDragUptimeMs <= 180L
-            if (fresh && throwSpeed() >= .45f) {
+            val now = SystemClock.uptimeMillis()
+            val fresh = now - lastDragUptimeMs <= 240L
+            val curSpeed = throwSpeed()
+            val peakSpeed = sqrt(peakThrowVx * peakThrowVx + peakThrowVy * peakThrowVy + peakThrowVz * peakThrowVz)
+            if (now - peakThrowUptimeMs <= 160L && peakSpeed > curSpeed) {
+                throwVx = peakThrowVx
+                throwVy = peakThrowVy
+                throwVz = peakThrowVz
+            }
+            if (fresh && throwSpeed() >= .38f) {
                 throwVy = maxOf(throwVy, 1.4f)
                 launchThrow(true)
             } else {

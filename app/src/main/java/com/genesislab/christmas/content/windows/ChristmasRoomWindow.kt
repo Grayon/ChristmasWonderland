@@ -57,6 +57,8 @@ fun ChristmasRoomWindow() {
             ) {
                 if (tab == RoomTab.OVERVIEW) {
                     item(key = "room_sensing") { RoomSensing(snapshot) }
+                    item(key = "management") { RoomManagement(snapshot.isDemoMode) }
+                    item(key = "divider") { HorizontalDivider(color = PicoTheme.colorScheme.dividerLine) }
                     item(key = "dress_up") { DressUpControls(snapshot) }
                     item(key = "atmosphere") { AtmosphereControls(snapshot) }
                 }
@@ -79,10 +81,6 @@ fun ChristmasRoomWindow() {
                             JournalEntryRow(record)
                         }
                     }
-                }
-                if (tab == RoomTab.OVERVIEW) {
-                    item(key = "divider") { HorizontalDivider(color = PicoTheme.colorScheme.dividerLine) }
-                    item(key = "management") { RoomManagement(snapshot.isDemoMode) }
                 }
             }
         }

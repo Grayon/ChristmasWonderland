@@ -1,5 +1,6 @@
 package com.genesislab.christmas.spatial
 
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import com.genesislab.christmas.core.alchemy.ChristmasCatalog
 import com.genesislab.christmas.core.model.AccessoryHostType
@@ -112,6 +113,8 @@ internal class RoomWorldRenderer(
         if (prop.pointer != null || pointerId in draggedProps) return false
         prop.path = null
         prop.inFlight = false
+        prop.resetThrowState()
+        prop.lastDragMs = SystemClock.uptimeMillis()
         draggedProps[pointerId] = prop
         prop.pointer = pointerId
         if (!reticleVisible) {
@@ -122,13 +125,45 @@ internal class RoomWorldRenderer(
         return true
     }
 
-    fun drag(pointerId: Long, delta: Vector3, room: RoomSnapshot) {
+    fun drag(pointerId: Long, delta: Vector3, room: RoomSnapshot, reeling: Boolean = false) {
         val prop = draggedProps[pointerId] ?: return
+        val now = SystemClock.uptimeMillis()
+        val dtSec = (now - prop.lastDragMs).coerceIn(8L, 80L) / 1000f
+        prop.lastDragMs = now
         val floor = room.floorHeight()
         val ceiling = room.ceilingHeight(floor)
         val p = prop.location
-        prop.location = Vector3((p.x + delta.x).coerceIn(-8f, 8f),
+        val next = Vector3((p.x + delta.x).coerceIn(-8f, 8f),
             (p.y + delta.y).coerceIn(floor, ceiling - .15f), (p.z + delta.z).coerceIn(-8f, 8f))
+        if (reeling) {
+            prop.throwVx = 0f
+            prop.throwVy = 0f
+            prop.throwVz = 0f
+            prop.peakVx = 0f
+            prop.peakVy = 0f
+            prop.peakVz = 0f
+            prop.peakTimeMs = 0L
+        } else {
+            prop.throwVx = lerp(prop.throwVx, (next.x - p.x) / dtSec, .40f)
+            prop.throwVy = lerp(prop.throwVy, (next.y - p.y) / dtSec, .40f)
+            prop.throwVz = lerp(prop.throwVz, (next.z - p.z) / dtSec, .40f)
+            var speed = sqrt(prop.throwVx * prop.throwVx + prop.throwVy * prop.throwVy + prop.throwVz * prop.throwVz)
+            if (speed > 6.5f) {
+                val limit = 6.5f / speed
+                prop.throwVx *= limit
+                prop.throwVy *= limit
+                prop.throwVz *= limit
+                speed = 6.5f
+            }
+            val peakSpeed = sqrt(prop.peakVx * prop.peakVx + prop.peakVy * prop.peakVy + prop.peakVz * prop.peakVz)
+            if (speed >= peakSpeed || now - prop.peakTimeMs > 140L) {
+                prop.peakVx = prop.throwVx
+                prop.peakVy = prop.throwVy
+                prop.peakVz = prop.throwVz
+                prop.peakTimeMs = now
+            }
+        }
+        prop.location = next
         prop.base.setPosition(prop.location)
         preview(prop, room)
     }
@@ -164,17 +199,45 @@ internal class RoomWorldRenderer(
 
     fun endDrag(pointerId: Long, room: RoomSnapshot): Pair<Long, ResolvedDrop>? {
         val prop = stopDrag(pointerId) ?: return null
+        val now = SystemClock.uptimeMillis()
+        val curSpeed = sqrt(prop.throwVx * prop.throwVx + prop.throwVy * prop.throwVy + prop.throwVz * prop.throwVz)
+        val peakSpeed = sqrt(prop.peakVx * prop.peakVx + prop.peakVy * prop.peakVy + prop.peakVz * prop.peakVz)
+        val usePeak = now - prop.peakTimeMs <= 160L && peakSpeed > curSpeed
+        val vx = if (usePeak) prop.peakVx else prop.throwVx
+        val vy = if (usePeak) prop.peakVy else prop.throwVy
+        val vz = if (usePeak) prop.peakVz else prop.throwVz
+        val speed = if (usePeak) peakSpeed else curSpeed
+        val fresh = now - prop.lastDragMs <= 240L
+        if (fresh && speed >= 0.55f) {
+            val flightTime = (0.38f + speed * 0.12f).coerceIn(0.35f, 0.85f)
+            val floor = room.floorHeight()
+            val ceiling = room.ceilingHeight(floor)
+            val loc = prop.location
+            val predicted = Vector3(
+                (loc.x + vx * flightTime).coerceIn(-6.5f, 6.5f),
+                (loc.y + vy * flightTime * 0.35f).coerceIn(floor, ceiling - .15f),
+                (loc.z + vz * flightTime).coerceIn(-6.5f, 6.5f),
+            )
+            prop.pendingThrowArc = (0.18f + speed * 0.08f).coerceIn(0.20f, 0.65f)
+            prop.pendingThrowDuration = flightTime
+            return prop.data.propId to resolveDropSurface(predicted, prop.data.role, room, meshSampler)
+        }
+        prop.resetThrowState()
         return prop.data.propId to resolveDropSurface(prop.location, prop.data.role, room, meshSampler)
     }
 
     fun cancelDrag(pointerId: Long) {
         val prop = stopDrag(pointerId) ?: return
+        prop.resetThrowState()
         prop.animate(prop.location, prop.scale, .35f, 0f)
     }
 
     fun snapBack(propId: Long) {
         val prop = props.find { it.data.propId == propId } ?: return
-        prop.animate(prop.location, prop.scale, .35f, 0f)
+        val arc = prop.pendingThrowArc
+        val duration = if (prop.pendingThrowDuration > 0f) prop.pendingThrowDuration else .35f
+        prop.resetThrowState()
+        prop.animate(prop.location, prop.scale, duration, arc)
     }
 
     fun findNearestAccessoryHost(worldPos: Vector3, excludePropId: Long? = null,
@@ -607,6 +670,28 @@ internal class RoomWorldRenderer(
         private var celebrating = 1f
         var upgraded = false
         var inFlight = false
+        var throwVx = 0f
+        var throwVy = 0f
+        var throwVz = 0f
+        var peakVx = 0f
+        var peakVy = 0f
+        var peakVz = 0f
+        var peakTimeMs = 0L
+        var lastDragMs = 0L
+        var pendingThrowArc = 0f
+        var pendingThrowDuration = 0f
+
+        fun resetThrowState() {
+            throwVx = 0f
+            throwVy = 0f
+            throwVz = 0f
+            peakVx = 0f
+            peakVy = 0f
+            peakVz = 0f
+            peakTimeMs = 0L
+            pendingThrowArc = 0f
+            pendingThrowDuration = 0f
+        }
 
         init {
             base.setPosition(location)
@@ -719,11 +804,17 @@ internal class RoomWorldRenderer(
             }
             if (pointer != null) return
             if (capChanged && next.role == SpatialRole.TABLE_PROP) {
-                animate(location, scale, .45f, 0f)
+                val arc = pendingThrowArc
+                val dur = if (pendingThrowDuration > 0f) pendingThrowDuration else .45f
+                resetThrowState()
+                animate(location, scale, dur, arc)
             } else if (old.surfaceId != next.surfaceId || old.position != next.position ||
                 old.yawDeg != next.yawDeg || old.scale != next.scale) {
-                val remaining = if (inFlight) (duration - elapsed).coerceAtLeast(.18f) else .45f
-                animate(location, scale, remaining, 0f)
+                val arc = pendingThrowArc
+                val dur = if (pendingThrowDuration > 0f) pendingThrowDuration
+                    else if (inFlight) (duration - elapsed).coerceAtLeast(.18f) else .45f
+                resetThrowState()
+                animate(location, scale, dur, arc)
             }
         }
 

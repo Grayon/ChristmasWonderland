@@ -200,7 +200,12 @@ fun HomeStage() {
                                 val initial = track.initialDeviceDelta
                                 hand = cappedDelta(initial.x, initial.y, initial.z)
                             }
-                            ctrl.onPointerMove(id, movement, hand)
+                            val liveDevicePos = if (device.x.isFinite() && device.y.isFinite() && device.z.isFinite()) {
+                                Vector3(device.x, device.y, device.z)
+                            } else {
+                                Vector3.ZERO
+                            }
+                            ctrl.onPointerMove(id, movement, hand, liveDevicePos)
                         }
                         val iterator = tracks.entries.iterator()
                         while (iterator.hasNext()) {
@@ -707,6 +712,7 @@ private fun OracleStrip(snapshot: GameSnapshot) {
 private fun DockControls(snapshot: GameSnapshot, openCodex: () -> Unit, openRoom: () -> Unit, collapsed: Boolean) {
     val ui = ChristmasUiBridge
     val demo = snapshot.isDemoMode
+    var confirmingReset by remember(demo) { mutableStateOf(false) }
     val primaryHeight = if (collapsed) 28.dp else 30.dp
     Row(Modifier.fillMaxWidth().height(primaryHeight), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         ChristmasActionButton("图鉴", Modifier.weight(1f), highlighted = ui.codexOpen, height = primaryHeight, onClick = openCodex)
@@ -719,40 +725,78 @@ private fun DockControls(snapshot: GameSnapshot, openCodex: () -> Unit, openRoom
             highlighted = !demo, crimson = demo, height = primaryHeight) {
             if (demo) ChristmasRuntime.demo.stop() else ChristmasRuntime.demo.start()
         }
-        if (collapsed) RoomShortcuts(snapshot, collapsed = true)
+        if (collapsed) RoomShortcuts(snapshot, collapsed = true, onRequestReset = {})
     }
     if (!collapsed) {
-        Row(Modifier.fillMaxWidth().height(27.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            RoomShortcuts(snapshot, collapsed = false)
+        Row(
+            Modifier.fillMaxWidth().height(27.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (confirmingReset && !demo) {
+                Text(
+                    "清除全部进度？",
+                    modifier = Modifier.weight(1.8f),
+                    style = PicoTheme.typography.labelSmall,
+                    color = ChristmasPalette.Snow,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                ChristmasActionButton("取消", Modifier.weight(1f), height = 27.dp, horizontalPadding = 4.dp) {
+                    confirmingReset = false
+                }
+                ChristmasActionButton("确认重置", Modifier.weight(1.3f), enabled = !demo,
+                    crimson = true, height = 27.dp, horizontalPadding = 4.dp) {
+                    confirmingReset = false
+                    ChristmasRuntime.dispatch(GameCommand.ResetProgress)
+                }
+            } else {
+                RoomShortcuts(snapshot, collapsed = false, onRequestReset = { confirmingReset = true })
+            }
         }
     }
 }
 
 @Composable
-private fun RowScope.RoomShortcuts(snapshot: GameSnapshot, collapsed: Boolean) {
+private fun RowScope.RoomShortcuts(
+    snapshot: GameSnapshot,
+    collapsed: Boolean,
+    onRequestReset: () -> Unit,
+) {
     val ui = ChristmasUiBridge
+    val demo = snapshot.isDemoMode
     val mesh = snapshot.atmosphere.showMeshScanOverlay
     val height = if (collapsed) 28.dp else 27.dp
     val canQuickDress = remember(
-        collapsed, snapshot.isDemoMode, snapshot.discoveredIds,
+        collapsed, demo, snapshot.discoveredIds,
         snapshot.props, snapshot.creatures, snapshot.attachments,
     ) {
-        !collapsed && !snapshot.isDemoMode && quickDockDressUpCommand(snapshot) != null
+        !collapsed && !demo && quickDockDressUpCommand(snapshot) != null
     }
     if (canQuickDress) {
-        ChristmasActionButton("装扮", Modifier.weight(1f), highlighted = true, height = height) {
+        ChristmasActionButton("装扮", Modifier.weight(1f), highlighted = true, height = height, horizontalPadding = 4.dp) {
             val now = ChristmasRuntime.store.snapshot
             if (!now.isDemoMode) quickDockDressUpCommand(now)?.let(ChristmasRuntime::dispatch)
         }
     }
-    ChristmasActionButton("网格", Modifier.weight(1f), highlighted = mesh, height = height) {
+    ChristmasActionButton("网格", Modifier.weight(1f), highlighted = mesh, height = height, horizontalPadding = 4.dp) {
         ChristmasRuntime.dispatch(GameCommand.ToggleAtmosphere(meshOverlay = !mesh))
     }
     if (!collapsed) {
         ChristmasActionButton("音乐", Modifier.weight(1f), highlighted = ui.bgmEnabled && !ui.muted,
-            height = height, onClick = ui::toggleBgm)
+            height = height, horizontalPadding = 4.dp, onClick = ui::toggleBgm)
     }
-    ChristmasActionButton("静音", Modifier.weight(1f), crimson = ui.muted, height = height, onClick = ui::toggleMuted)
+    ChristmasActionButton("静音", Modifier.weight(1f), crimson = ui.muted, height = height,
+        horizontalPadding = 4.dp, onClick = ui::toggleMuted)
+    if (!collapsed) {
+        ChristmasActionButton("清房", Modifier.weight(1f), enabled = !demo, height = height, horizontalPadding = 4.dp) {
+            if (!ChristmasRuntime.store.snapshot.isDemoMode) {
+                ChristmasRuntime.dispatch(GameCommand.ClearRoomDecor)
+            }
+        }
+        ChristmasActionButton("重置", Modifier.weight(1f), enabled = !demo, crimson = true,
+            height = height, horizontalPadding = 4.dp, onClick = onRequestReset)
+    }
 }
 
 @Composable

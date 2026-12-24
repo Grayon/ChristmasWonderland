@@ -66,7 +66,7 @@ class XrErgonomicsAndFreePlacementTest {
         assertTrue(far.shouldEngageReelIn)
         val hand = eye + forward * .5f
         assertEquals(hand, GazeForcePullMath.computeReelTarget(eye, forward, hand))
-        val expected = eye + Vec3(0f, -.14f, -.62f)
+        val expected = eye + Vec3(0f, -.22f, -.48f)
         for (invalid in listOf(null, eye, eye + forward * 2f, hand.copy(y = Float.NaN)))
             assertEquals(expected, GazeForcePullMath.computeReelTarget(eye, forward, invalid))
     }
@@ -137,15 +137,62 @@ class XrErgonomicsAndFreePlacementTest {
         val wall = room.surfaces.first { it.category == SurfaceCategory.WALL }
         val close = wall.center + wall.normal * .44f
         assertEquals(wall.id, room.resolveFreeDrop(close, WALL_DECOR, null).surfaceId)
-        val far = wall.center + wall.normal * .46f
-        val free = room.resolveFreeDrop(far, WALL_DECOR, null)
-        assertEquals("wall_free", free.surfaceId)
-        assertEquals(far, free.position)
+        val far = wall.center + wall.normal * 2.5f
+        val snapped = room.resolveFreeDrop(far, WALL_DECOR, null)
+        assertNotEquals("wall_free", snapped.surfaceId)
+        assertEquals(wall.id, snapped.surfaceId)
+        assertTrue(snapped.yawDeg.isFinite())
+        assertEquals(wall.center.z + .035f, snapped.position.z, .001f)
         store.dispatch(CombineElements("flame", "starlight", 1L))
         val wreath = store.dispatch(CombineElements("pine", "bell", 2L)).props.single()
-        val moved = store.dispatch(RelocateProp(wreath.propId, far, freePlacement = true)).props.single()
-        assertEquals("wall_free", moved.surfaceId)
-        assertEquals(moved, ChristmasGameStore(catalog, ChristmasSaveRepo(file)).snapshot.props.single())
+        val moved = store.dispatch(RelocateProp(wreath.propId, snapped.position, snapped.surfaceId, snapped.yawDeg, freePlacement = true)).props.single()
+        assertEquals(wall.id, moved.surfaceId)
+        assertEquals(snapped.position, moved.position)
+        val reloaded = ChristmasGameStore(catalog, ChristmasSaveRepo(file)).snapshot.props.single()
+        assertEquals(moved.propId, reloaded.propId)
+        assertEquals(moved.elementId, reloaded.elementId)
+        assertEquals(moved.surfaceId, reloaded.surfaceId)
+        assertEquals(moved.yawDeg, reloaded.yawDeg, .01f)
+        assertEquals(moved.position.x, reloaded.position.x, .006f)
+        assertEquals(moved.position.y, reloaded.position.y, .006f)
+        assertEquals(moved.position.z, reloaded.position.z, .006f)
+    }
+
+    @Test fun wallDecorWithoutWallSurfacesFallsBackToRoomWallsNeverFloats() {
+        val floorOnly = RoomSurfaceModel.defaultLivingRoomSnapshot().copy(
+            surfaces = listOf(RoomSurface("floor", SurfaceCategory.FLOOR, Vec3.ZERO, Vec3(0f, 1f, 0f), 4f, 4f)),
+        )
+        val drop = floorOnly.resolveFreeDrop(Vec3(0f, 1.5f, -1.0f), WALL_DECOR, null)
+        assertNotEquals("wall_free", drop.surfaceId)
+        assertTrue(drop.yawDeg.isFinite())
+    }
+
+    @Test fun gazeRaySelectPrefersFrontOccluderAndTightCorridor() {
+        val frontDepth = GazeRaySelectMath.rayHitDepth(0f, 1.2f, 0f, 0f, 0f, -1f, 0.03f, 1.2f, -0.7f, 0.075f)
+        val rearDepth = GazeRaySelectMath.rayHitDepth(0f, 1.2f, 0f, 0f, 0f, -1f, 0f, 1.2f, -3.0f, 0.075f)
+        assertTrue(frontDepth.isFinite() && rearDepth.isFinite())
+        assertTrue(GazeRaySelectMath.isBetterHit(frontDepth, 0.03f * 0.03f, rearDepth, 0f))
+        assertFalse(GazeRaySelectMath.isBetterHit(rearDepth, 0f, frontDepth, 0.03f * 0.03f))
+        // 0.25m off-axis at 2.0m is outside the tight ~1.6deg corridor (0.075 + 2.0*0.028 = 0.131m).
+        assertFalse(GazeRaySelectMath.rayHitDepth(0f, 1.2f, 0f, 0f, 0f, -1f, 0.25f, 1.2f, -2.0f, 0.075f).isFinite())
+        // Behind eye or beyond max depth is rejected.
+        assertFalse(GazeRaySelectMath.rayHitDepth(0f, 1.2f, 0f, 0f, 0f, -1f, 0f, 1.2f, 0.5f, 0.075f).isFinite())
+        assertFalse(GazeRaySelectMath.rayHitDepth(0f, 1.2f, 0f, 0f, 0f, -1f, 0f, 1.2f, -9.0f, 0.075f).isFinite())
+    }
+
+    @Test fun gazeHandSelectionPrefersTrackedHandAndSideFallback() {
+        val trackedNear = eye + Vec3(-0.14f, -0.10f, -0.10f) // ~0.20m from eye
+        val eyeOriginDevice = eye + Vec3(0f, 0f, -0.05f) // < 0.18m rejected
+        assertEquals(trackedNear, GazeForcePullMath.selectHandPosition(eye, trackedNear, eyeOriginDevice))
+        assertNull(GazeForcePullMath.selectHandPosition(eye, null, eyeOriginDevice))
+        assertEquals(trackedNear, GazeForcePullMath.computeReelTarget(eye, forward, trackedNear, sideSign = -1f))
+        val validDevice = eye + Vec3(0.22f, -0.18f, -0.35f)
+        assertEquals(validDevice, GazeForcePullMath.selectHandPosition(eye, null, validDevice))
+        val rightFallback = GazeForcePullMath.computeReelTarget(eye, forward, null, sideSign = 1f)
+        val leftFallback = GazeForcePullMath.computeReelTarget(eye, forward, null, sideSign = -1f)
+        assertTrue(rightFallback.x > eye.x && leftFallback.x < eye.x)
+        assertEquals(0.20f, rightFallback.x - eye.x, .0001f)
+        assertEquals(-0.20f, leftFallback.x - eye.x, .0001f)
     }
 
     @Test fun candleBesideTableAndInsideObstacleSurvivesReloadAndRoomRefinement() {
@@ -398,6 +445,26 @@ class XrErgonomicsAndFreePlacementTest {
             assertEquals(PinchAssistGate.PinchAction.NONE, gate.update(true, 0.95f, 0.018f, 0.02f, now, false))
             now += 20L
         }
+    }
+
+    @Test fun reprojectPlacementsKeepsPropOnUnchangedLiveSurfaceWhenNewWallArrives() {
+        val liveFloor = RoomSurface("live_floor", SurfaceCategory.FLOOR, Vec3(0f, 0f, -2f), Vec3(0f, 1f, 0f), 5f, 4f, isLive = true)
+        val liveTable = RoomSurface("live_table", SurfaceCategory.TABLE, Vec3(0f, .72f, -2.2f), Vec3(0f, 1f, 0f), 1.4f, .7f, isLive = true)
+        val prevRoom = RoomSurfaceModel.defaultLivingRoomSnapshot().copy(
+            source = com.genesislab.christmas.core.model.RoomSource.LIVE_PICO_PLANES,
+            surfaces = listOf(liveFloor, liveTable),
+        )
+        val prop = com.genesislab.christmas.core.model.PlacedRoomProp(
+            propId = 42L, elementId = "gift_box", role = TABLE_PROP,
+            surfaceId = "live_table", position = Vec3(0.18f, 0.72f, -2.15f), yawDeg = 12f, scale = 1f,
+            createdRevision = 1L,
+        )
+        val extraWall = RoomSurface("live_wall_new", SurfaceCategory.WALL, Vec3(1.8f, 1.4f, -2.8f), Vec3(-1f, 0f, 0f), 2.5f, 2.4f, isLive = true)
+        val nextRoom = prevRoom.copy(surfaces = prevRoom.surfaces + extraWall)
+        val result = com.genesislab.christmas.core.room.RoomPlacementDirector.reprojectPlacements(
+            nextRoom, listOf(prop), emptyList(), prevRoom,
+        )
+        assertEquals(prop, result.props.single())
     }
 
     companion object {

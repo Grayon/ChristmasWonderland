@@ -244,10 +244,8 @@ internal class WorkbenchRingView(
             probe.consider(orb.hit, a.x + c * p.x + s * p.z, a.y + p.y + orb.offset,
                 a.z + c * p.z - s * p.x, reach)
         }
-        if (!probe.gaze) {
-            val p = localToWorld(handleOffset)
-            probe.consider(handle, p.x, p.y, p.z, .11f)
-        }
+        val p = localToWorld(handleOffset)
+        probe.consider(handle, p.x, p.y, p.z, .11f, .11f)
     }
 
     fun draggedId(pointerId: Long) = draggedByPointer[pointerId]?.state?.instanceId

@@ -58,8 +58,12 @@ private fun distanceSquared(a: Vector3, b: Vector3): Float {
 /** Reused for both nearest-hand queries and angular gaze selection. */
 internal class TargetProbe {
     private var origin = Vector3.ZERO
-    private var direction: Vector3? = null
-    val gaze get() = direction != null
+    private var gazeMode = false
+    private var gazeValid = false
+    private var dirX = 0f
+    private var dirY = 0f
+    private var dirZ = -1f
+    val gaze get() = gazeMode
     var entity: Entity? = null
         private set
     var x = 0f
@@ -68,12 +72,29 @@ internal class TargetProbe {
     var radius = 0f
     var distance2 = 0f
     private var best = 0f
+    private var bestPerp2 = Float.MAX_VALUE
 
     fun reset(at: Vector3, ray: Vector3?) {
         origin = at
-        direction = ray
         entity = null
-        best = if (ray == null) Float.MAX_VALUE else .988f
+        best = Float.MAX_VALUE
+        bestPerp2 = Float.MAX_VALUE
+        if (ray == null) {
+            gazeMode = false
+            gazeValid = false
+            return
+        }
+        gazeMode = true
+        val len2 = ray.x * ray.x + ray.y * ray.y + ray.z * ray.z
+        if (!len2.isFinite() || len2 < 1e-8f) {
+            gazeValid = false
+            return
+        }
+        val inv = 1f / sqrt(len2)
+        dirX = ray.x * inv
+        dirY = ray.y * inv
+        dirZ = ray.z * inv
+        gazeValid = true
     }
 
     fun consider(hit: Entity, px: Float, py: Float, pz: Float, reach: Float, visualRadius: Float = .075f) {
@@ -81,15 +102,21 @@ internal class TargetProbe {
         val dy = py - origin.y
         val dz = pz - origin.z
         val d2 = dx * dx + dy * dy + dz * dz
-        val dir = direction
-        if (dir == null) {
+        if (!gazeMode) {
             if (d2 > reach * reach || d2 >= best) return
             best = d2
         } else {
-            if (d2 < .25f || d2 > 64f) return
-            val cosine = (dx * dir.x + dy * dir.y + dz * dir.z) / sqrt(d2)
-            if (cosine < best || (cosine == best && entity != null && d2 >= distance2)) return
-            best = cosine
+            if (!gazeValid) return
+            val proj = GazeRaySelectMath.rayHitDepth(
+                origin.x, origin.y, origin.z,
+                dirX, dirY, dirZ,
+                px, py, pz, visualRadius,
+            )
+            if (!proj.isFinite()) return
+            val perp2 = (d2 - proj * proj).coerceAtLeast(0f)
+            if (!GazeRaySelectMath.isBetterHit(proj, perp2, best, bestPerp2)) return
+            best = proj
+            bestPerp2 = perp2
         }
         entity = hit
         distance2 = d2
@@ -130,8 +157,10 @@ class ChristmasSceneController(private val context: Context) {
     ) {
         var engaged = false
         var lastPinch: Vector3? = null
+        var lastDevicePos: Vector3? = null
         var pullAccum = 0f
         var reelActive = false
+        var capturedInHand = false
         var reelTarget = Vector3.ZERO
         var pending = Vector3.ZERO
     }
@@ -363,6 +392,26 @@ class ChristmasSceneController(private val context: Context) {
         }
         if (leftBusy && !rightBusy) return right.id
         if (rightBusy && !leftBusy) return left.id
+        val lPinched = PinchAssistGate.isPhysicallyPinched(
+            trackingBridge.hasLeftPinch, trackingBridge.leftPinchValue, trackingBridge.leftTipDist,
+        )
+        val rPinched = PinchAssistGate.isPhysicallyPinched(
+            trackingBridge.hasRightPinch, trackingBridge.rightPinchValue, trackingBridge.rightTipDist,
+        )
+        if (lPinched && !rPinched) return left.id
+        if (rPinched && !lPinched) return right.id
+        if (trackingBridge.hasLeftPinch && trackingBridge.hasRightPinch) {
+            val valDiff = trackingBridge.leftPinchValue - trackingBridge.rightPinchValue
+            if (valDiff >= 0.20f) return left.id
+            if (valDiff <= -0.20f) return right.id
+            val lTip = trackingBridge.leftTipDist
+            val rTip = trackingBridge.rightTipDist
+            if (lTip.isFinite() && rTip.isFinite()) {
+                val tipDiff = rTip - lTip
+                if (tipDiff >= 0.015f) return left.id
+                if (tipDiff <= -0.015f) return right.id
+            }
+        }
         val l = pinchPosition(left.id)
         val r = pinchPosition(right.id)
         if (l == null && r == null) {
@@ -388,6 +437,7 @@ class ChristmasSceneController(private val context: Context) {
             else -> return false
         }
         val assist = id == left.id || id == right.id
+        val isGazeOrRay = kind == InteractionKind.GazePinch || kind == InteractionKind.RayBasedPinch
         val hand = when {
             assist -> id
             kind == InteractionKind.Pointer -> null
@@ -399,15 +449,43 @@ class ChristmasSceneController(private val context: Context) {
             if (assist && sameHand) return false
             if (!assist && synthetic && (sameHand || other.target === target)) {
                 onPointerUp(other.id, cancelled = true)
-            } else if (other.target === target) return false
+            } else if (other.target === target) {
+                return false
+            } else if (isGazeOrRay &&
+                (other.kind == InteractionKind.GazePinch || other.kind == InteractionKind.RayBasedPinch)
+            ) {
+                return false
+            }
         }
         if (!assist) pinchGateFor(hand)?.notifyExternalDragActive(SystemClock.uptimeMillis())
         val drag = ActiveDrag(id, target, type, kind, hand)
         drag.lastPinch = pinchPosition(hand)
+        drag.lastDevicePos = if (device.isFinite() && distanceSquared(device, Vector3.ZERO) > 1e-6f) device else null
         activeDrags[id] = drag
         frameDrags = activeDrags.values.toTypedArray()
         // Capture stationary orbs too, so either hand can initiate the fusion.
         return if (assist || type == DragKind.ORB) engage(drag) else true
+    }
+
+    private fun resolveHandTarget(drag: ActiveDrag): Vector3 {
+        val eye = eyePos.vec()
+        val selected = GazeForcePullMath.selectHandPosition(
+            eye, pinchPosition(drag.hand)?.vec(), drag.lastDevicePos?.vec(),
+        )
+        val sideSign = when (drag.hand) {
+            left.id -> -1f
+            right.id -> 1f
+            else -> 0f
+        }
+        val base = GazeForcePullMath.computeReelTarget(
+            eye, flatForward(trackingBridge.headFwd.vec()), selected, sideSign,
+        )
+        return if (drag.type == DragKind.PROP || drag.type == DragKind.CREATURE) {
+            val floor = snapshot.room.floorHeight()
+            Vector3(base.x, (base.y - 0.07f).coerceAtLeast(floor), base.z)
+        } else {
+            base.spatial()
+        }
     }
 
     private fun engage(drag: ActiveDrag): Boolean {
@@ -430,6 +508,13 @@ class ChristmasSceneController(private val context: Context) {
                 return false
             }
         }
+        if ((drag.kind == InteractionKind.GazePinch || drag.kind == InteractionKind.RayBasedPinch) &&
+            (drag.type == DragKind.ORB || drag.type == DragKind.PROP || drag.type == DragKind.CREATURE)
+        ) {
+            drag.reelActive = true
+            drag.capturedInHand = false
+            drag.reelTarget = resolveHandTarget(drag)
+        }
         val tip = when (drag.hand) {
             left.id -> trackingBridge.leftTipDist
             right.id -> trackingBridge.rightTipDist
@@ -447,11 +532,14 @@ class ChristmasSceneController(private val context: Context) {
         else -> null
     }
 
-    fun onPointerMove(pointerId: Long, delta: Vector3, deviceDelta: Vector3) {
+    fun onPointerMove(pointerId: Long, delta: Vector3, deviceDelta: Vector3, devicePos: Vector3 = Vector3.ZERO) {
         val drag = activeDrags[pointerId] ?: return
         if (!inputEnabled || !delta.isFinite() || !deviceDelta.isFinite() || !engage(drag)) return
         if (pointerId != left.id && pointerId != right.id) {
             pinchGateFor(drag.hand)?.notifyExternalDragActive(SystemClock.uptimeMillis())
+        }
+        if (devicePos.isFinite() && distanceSquared(devicePos, Vector3.ZERO) > 1e-6f) {
+            drag.lastDevicePos = devicePos
         }
         if (drag.type == DragKind.WORKBENCH_HANDLE || drag.type == DragKind.DOCK_HANDLE) {
             userMovedWorkspace = true
@@ -460,6 +548,20 @@ class ChristmasSceneController(private val context: Context) {
         }
         if (drag.reelActive) {
             drag.lastPinch = pinchPosition(drag.hand)
+            return
+        }
+        if (drag.capturedInHand) {
+            val previous = drag.lastPinch
+            val pinch = pinchPosition(drag.hand)
+            drag.lastPinch = pinch
+            val selected = GazeForcePullMath.selectHandPosition(eyePos.vec(), pinch?.vec(), drag.lastDevicePos?.vec())
+            if (selected != null) return
+            val handDelta = when {
+                previous != null && pinch != null && distanceSquared(pinch, previous) in 1e-9f..1.44f -> pinch - previous
+                distanceSquared(deviceDelta, Vector3.ZERO) > 1e-9f -> deviceDelta
+                else -> delta
+            }
+            moveObject(drag, handDelta)
             return
         }
         if (drag.kind != InteractionKind.GazePinch && drag.kind != InteractionKind.RayBasedPinch)
@@ -477,9 +579,9 @@ class ChristmasSceneController(private val context: Context) {
         drag.pullAccum = result.pullAccumulator
         if (result.shouldEngageReelIn) {
             drag.reelActive = true
+            drag.capturedInHand = false
             drag.pullAccum = 0f
-            drag.reelTarget = GazeForcePullMath.computeReelTarget(eye, flatForward(trackingBridge.headFwd.vec()),
-                pinchPosition(drag.hand)?.vec()).spatial()
+            drag.reelTarget = resolveHandTarget(drag)
         } else moveObject(drag, result.delta.spatial())
     }
 
@@ -489,7 +591,7 @@ class ChristmasSceneController(private val context: Context) {
                 combine(drag.id, other)
                 return
             }
-            DragKind.PROP -> world?.drag(drag.id, delta, snapshot.room)
+            DragKind.PROP -> world?.drag(drag.id, delta, snapshot.room, drag.reelActive)
             DragKind.CREATURE -> {
                 creatures?.dragCreature(drag.id, delta, drag.reelActive)
                 return
@@ -823,17 +925,22 @@ class ChristmasSceneController(private val context: Context) {
         workbench?.probe(probe)
         world?.probe(probe)
         creatures?.probe(probe)
-        if (dir == null) dockHandle?.let {
-            probe.consider(it, dockHandlePos.x, dockHandlePos.y, dockHandlePos.z, .11f)
+        dockHandle?.let {
+            probe.consider(it, dockHandlePos.x, dockHandlePos.y, dockHandlePos.z, .11f, .11f)
         }
         return probe.entity
     }
 
     private fun updateGaze() {
         val ring = gazeRing ?: return
+        if (activeDrags.isNotEmpty()) {
+            ring.enabled = false
+            gazeLockedEntity = null
+            return
+        }
         val hit = if (inputEnabled && trackingBridge.hasEyeGaze)
             findTarget(trackingBridge.eyeOrigin, trackingBridge.eyeDir) else null
-        val locked = if (hit != null && probe.distance2 > 1.05f * 1.05f) hit else null
+        val locked = if (hit != null && hit !in handleTargets && probe.distance2 > 1.05f * 1.05f) hit else null
         if (gazeLockedEntity !== locked) {
             ring.enabled = locked != null
             if (locked != null) {
@@ -876,10 +983,8 @@ class ChristmasSceneController(private val context: Context) {
             }
             PinchAssistGate.PinchAction.START -> {
                 hand.last = pos
-                val direct = findTarget(pos, null)
-                val target = direct ?: gazeLockedEntity ?: return
-                val kind = if (direct != null) InteractionKind.DirectPinch else InteractionKind.GazePinch
-                onPointerDown(hand.id, target, kind, pos)
+                val target = findTarget(pos, null) ?: return
+                onPointerDown(hand.id, target, InteractionKind.DirectPinch, pos)
             }
             PinchAssistGate.PinchAction.NONE -> {
                 if (hand.id in activeDrags) {
@@ -914,18 +1019,39 @@ class ChristmasSceneController(private val context: Context) {
         )
         for (drag in frameDrags) {
             if (drag.pending !== Vector3.ZERO) moveHandle(drag, 1f - exp(-24f * dt))
-            if (!drag.reelActive) continue
-            val p = position(drag) ?: continue
-            val to = drag.reelTarget
-            if (distanceSquared(p, to) <= .01f) {
-                drag.reelActive = false
-                continue
+            if (drag.reelActive) {
+                val p = position(drag) ?: continue
+                val to = resolveHandTarget(drag)
+                drag.reelTarget = to
+                if (distanceSquared(p, to) <= 0.045f * 0.045f) {
+                    drag.reelActive = false
+                    drag.capturedInHand = true
+                    continue
+                }
+                val f = 1f - exp(-14f * dt)
+                moveObject(drag, Vector3((to.x - p.x) * f, (to.y - p.y) * f, (to.z - p.z) * f))
+                // A floor/ceiling clamp must never leave a pointer stuck in reel mode.
+                val next = position(drag) ?: continue
+                if (distanceSquared(next, to) <= 0.045f * 0.045f || distanceSquared(next, p) < 1e-10f) {
+                    drag.reelActive = false
+                    drag.capturedInHand = true
+                }
+            } else if (drag.capturedInHand) {
+                val selected = GazeForcePullMath.selectHandPosition(
+                    eyePos.vec(), pinchPosition(drag.hand)?.vec(), drag.lastDevicePos?.vec(),
+                )
+                if (selected != null) {
+                    val p = position(drag) ?: continue
+                    val to = resolveHandTarget(drag)
+                    val f = 1f - exp(-24f * dt)
+                    val dx = to.x - p.x
+                    val dy = to.y - p.y
+                    val dz = to.z - p.z
+                    if (dx * dx + dy * dy + dz * dz > 1e-8f) {
+                        moveObject(drag, Vector3(dx * f, dy * f, dz * f))
+                    }
+                }
             }
-            val f = 1f - exp(-10f * dt)
-            moveObject(drag, Vector3((to.x - p.x) * f, (to.y - p.y) * f, (to.z - p.z) * f))
-            // A floor/ceiling clamp must never leave a pointer stuck in reel mode.
-            val next = position(drag) ?: continue
-            if (distanceSquared(next, to) <= .01f || distanceSquared(next, p) < 1e-10f) drag.reelActive = false
         }
     }
 
