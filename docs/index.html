@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>合成圣诞树 · Merge Christmas Tree — PICO OS 6 全屋混合现实圣诞奇境</title>
+  <meta name="description" content="把两团暖火放进合成台，窗外没下的那场雪，便落在了家里。PICO × TRAE 圣诞空间奇境参赛作品：37 种元素、56 条配方、43 个程序化 3D 模型、四房型零配置全屋 MR。">
+  <meta property="og:title" content="合成圣诞树 · Merge Christmas Tree — PICO OS 6 Room-Scale MR">
+  <meta property="og:description" content="把你的真实房间，一秒变成圣诞魔法奇境。37 Elements · 56 Recipes · 43 Procedural GLBs · Blender CG × PICO MR.">
+  <meta property="og:image" content="https://grayon.github.io/ChristmasWonderland/pages/hero_hearth.jpg">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/png" href="./pages/icon.png?v=123">
+  <link rel="apple-touch-icon" href="./pages/icon.png?v=123">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500&family=Noto+Sans+SC:wght@300;400;500&family=Noto+Serif+SC:wght@300;400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./pages/styles.css?v=123">
+</head>
+<body>
+  <div class="paper-grain" aria-hidden="true"></div>
+  <canvas id="ambient-snow" aria-hidden="true"></canvas>
+
+  <!-- Minimalist Floating Corner Chrome -->
+  <a href="#prologue" class="corner-chrome corner-tl" aria-label="Merge Christmas Tree">
+    <span class="num">04</span>
+    <span data-zh="合成圣诞树" data-en="Christmas Tree">合成圣诞树</span>
+  </a>
+
+  <div class="corner-chrome corner-tr">
+    <button type="button" class="quiet-trigger" id="btn-lang" aria-label="Switch Language">EN</button>
+    <button type="button" class="quiet-trigger" id="btn-index-open" data-zh="目录 / 作品集" data-en="Index / Works">目录 / 作品集</button>
+  </div>
+
+  <div class="corner-chrome corner-bl" id="corner-chapter" aria-hidden="true">I · 炉火序幕</div>
+  <div class="corner-chrome corner-br" id="corner-progress" aria-hidden="true">00%</div>
+
+  <!-- Slide-Over Architectural Index & Quartet Drawer -->
+  <div class="index-backdrop" id="index-backdrop"></div>
+  <aside class="index-drawer" id="index-drawer" aria-label="Monograph Index">
+    <div>
+      <div class="drawer-top">
+        <span class="eyebrow" data-zh="合成圣诞树 · 章节索引" data-en="CHRISTMAS WONDERLAND · INDEX">合成圣诞树 · 章节索引</span>
+        <button type="button" class="quiet-trigger" id="btn-index-close" data-zh="收起" data-en="Close">收起</button>
+      </div>
+
+      <nav class="drawer-chapters">
+        <a class="drawer-chapter-link" href="#prologue" data-drawer-close="1">
+          <span class="roman">I</span>
+          <span data-zh="序幕 · 炉火冬夜与全屋奇境" data-en="Prologue · Hearthside Wonderland">序幕 · 炉火冬夜与全屋奇境</span>
+        </a>
+        <a class="drawer-chapter-link" href="#workbench" data-drawer-close="1">
+          <span class="roman">II</span>
+          <span data-zh="炼金 · 冬青星环与实时客厅" data-en="Alchemy · Holly Ring &amp; Living Room">炼金 · 冬青星环与实时客厅</span>
+        </a>
+        <a class="drawer-chapter-link" href="#theater" data-drawer-close="1">
+          <span class="roman">III</span>
+          <span data-zh="实景 · 六幕交互与四房自适应" data-en="MR Spaces · V6 Craft &amp; Four Rooms">实景 · 六幕交互与四房自适应</span>
+        </a>
+        <a class="drawer-chapter-link" href="#cinema" data-drawer-close="1">
+          <span class="roman">IV</span>
+          <span data-zh="放映 · Store V8 与三联实机影片" data-en="Cinema · Store V8 &amp; Triple Reels">放映 · Store V8 与三联实机影片</span>
+        </a>
+        <a class="drawer-chapter-link" href="#codex" data-drawer-close="1">
+          <span class="roman">V</span>
+          <span data-zh="图鉴 · 三十七元素与五十六配方" data-en="Codex · 37 Elements &amp; 56 Recipes">图鉴 · 三十七元素与五十六配方</span>
+        </a>
+      </nav>
+
+      <div class="drawer-actions">
+        <button type="button" class="hairline-link" data-open-reel="store_v8" data-zh="放映 38.5s Store V8" data-en="Play 38.5s Store V8">放映 38.5s Store V8</button>
+        <a class="hairline-link" href="https://github.com/Grayon/ChristmasWonderland/releases/download/v1.2.3/ChristmasWonderland-v1.2.3-release.apk" data-zh="下载 V1.2.3 APK" data-en="Download V1.2.3 APK">下载 V1.2.3 APK</a>
+        <a class="hairline-link" href="https://github.com/Grayon/ChristmasWonderland" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </div>
+
+    <div class="drawer-quartet">
+      <div class="eyebrow" data-zh="GRAYON · PICO OS 6 空间作品集" data-en="GRAYON · PICO OS 6 SPATIAL WORKS">GRAYON · PICO OS 6 空间作品集</div>
+      <div class="drawer-quartet-list">
+        <a class="drawer-quartet-item" href="https://grayon.github.io/">
+          <span data-zh="00 · 全部作品集总览" data-en="00 · Portfolio Index">00 · 全部作品集总览</span>
+          <span>↗</span>
+        </a>
+        <a class="drawer-quartet-item" href="https://grayon.github.io/GenesisLab/">
+          <span>01 · 创世实验台 Genesis Lab</span>
+          <span>↗</span>
+        </a>
+        <a class="drawer-quartet-item" href="https://grayon.github.io/EchoesOfB612/">
+          <span>02 · B-612 信号 Echoes of B-612</span>
+          <span>↗</span>
+        </a>
+        <a class="drawer-quartet-item" href="https://grayon.github.io/Aetherwake/">
+          <span>03 · 逐鲸 Aetherwake</span>
+          <span>↗</span>
+        </a>
+        <a class="drawer-quartet-item is-current" href="https://grayon.github.io/ChristmasWonderland/">
+          <span>04 · 合成圣诞树 Christmas Wonderland</span>
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- ACT I: Uncropped Text-Free Hearthside Opening + Editorial Masthead Below -->
+    <section class="prologue-stage" id="prologue">
+      <div class="hero-artwork-wrap" id="hero-artwork-wrap">
+        <img
+          class="hero-cover-img"
+          src="./pages/hero_hearth.jpg"
+          width="1920"
+          height="1080"
+          alt="合成圣诞树 Merge Christmas Tree — 旺火壁炉、雪景圣诞树、流光冬青星环、戴帽雪狐、红鼻驯鹿与极光窗景"
+        >
+      </div>
+
+      <div class="prologue-intro" id="prologue-intro">
+        <div class="eyebrow" data-zh="PICO × TRAE 圣诞空间奇境  ·  PICO OS 6 全屋混合现实 · V1.2.3" data-en="PICO × TRAE HOLIDAY WONDERLAND  ·  PICO OS 6 ROOM-SCALE MR · V1.2.3">PICO × TRAE 圣诞空间奇境  ·  PICO OS 6 全屋混合现实 · V1.2.3</div>
+        <h1 class="prologue-title">
+          <span data-zh="合成圣诞树" data-en="Merge Christmas Tree">合成圣诞树</span>
+          <em data-zh="Merge Christmas Tree" data-en="Christmas Wonderland">Merge Christmas Tree</em>
+        </h1>
+        <p class="prologue-epigraph" data-zh="把两团暖火放进合成台，窗外没下的那场雪，便落在了家里。" data-en="Drop two warm embers into the ring, and the snow that never fell outside begins drifting across your room.">把两团暖火放进合成台，窗外没下的那场雪，便落在了家里。</p>
+        <div class="prologue-links">
+          <a class="hairline-link" href="#workbench" data-zh="步入客厅试炼 ↓" data-en="Enter the Living Room ↓">步入客厅试炼 ↓</a>
+          <button type="button" class="hairline-link" data-open-reel="store_v8" data-zh="观看 38.5s Store 旗舰宣传片" data-en="Watch 38.5s Store Trailer">观看 38.5s Store 旗舰宣传片</button>
+          <a class="hairline-link" href="https://github.com/Grayon/ChristmasWonderland/releases/download/v1.2.3/ChristmasWonderland-v1.2.3-release.apk" data-zh="获取 V1.2.3 APK ↓" data-en="Download V1.2.3 APK ↓">获取 V1.2.3 APK ↓</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACT II: Tactile Frameless Nordic Living Room Diorama & Holly Alchemy Ring on Birch Parchment -->
+    <section class="bench-act" id="workbench">
+      <div class="wrap">
+        <div class="bench-intro">
+          <div>
+            <div class="eyebrow" data-zh="CHAPTER I  ·  全屋空间炼金" data-en="CHAPTER I  ·  ROOM-SCALE ALCHEMY">CHAPTER I  ·  全屋空间炼金</div>
+            <h2 class="editorial-h2">
+              <span data-zh="从冰雪、松木、暖火、星光出发" data-en="Four Winter Embers">从冰雪、松木、暖火、星光出发</span>
+              <em>across Your Room</em>
+            </h2>
+          </div>
+
+          <div>
+            <p class="bench-prose" data-zh="拖拽或依次点选冬青星环上的两枚元素球（双击自身可二合一），新诞生的壁炉、圣诞树、桌面礼盒与极光将实时落位客厅；点击地板上的小雪狐、企鹅或驯鹿，还能像真机一样甩手抛飞！" data-en="Drag or tap any two orbs on the holly ring (tap twice to self-pair) to place fireplaces, spruce trees, gifts, and aurora across the living room—then click or flick any floor creature to toss it!">拖拽或依次点选冬青星环上的两枚元素球（双击自身可二合一），新诞生的壁炉、圣诞树、桌面礼盒与极光将实时落位客厅；点击地板上的小雪狐、企鹅或驯鹿，还能像真机一样甩手抛飞！</p>
+            <div class="whisper-formulas">
+              <span class="eyebrow" data-zh="即刻试配" data-en="TRY">即刻试配</span>
+              <button type="button" class="formula-link" data-quick-a="flame" data-quick-b="flame" data-zh="暖火 + 暖火 → 暖火壁炉" data-en="Flame + Flame → Fireplace">暖火 + 暖火 → 暖火壁炉</button>
+              <button type="button" class="formula-link" data-quick-a="snow" data-quick-b="pine" data-zh="冰雪 + 松木 → 围巾企鹅" data-en="Snow + Pine → Penguin">冰雪 + 松木 → 围巾企鹅</button>
+              <button type="button" class="formula-link" data-quick-a="ribbon" data-quick-b="snow" data-zh="丝带 + 冰雪 → 圣诞绒帽" data-en="Ribbon + Snow → Santa Hat">丝带 + 冰雪 → 圣诞绒帽</button>
+              <button type="button" class="formula-link" data-quick-a="glowing_tree" data-quick-b="santa_sleigh" data-zh="星光树 + 雪橇 → 圣诞奇迹" data-en="Tree + Sleigh → Miracle">星光树 + 雪橇 → 圣诞奇迹</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="open-canvas-stage">
+          <canvas id="workbench-canvas" width="1080" height="540" aria-label="Interactive Nordic Living Room & Holly Alchemy Ring"></canvas>
+        </div>
+
+        <div class="bench-ledger">
+          <div class="ledger-metrics">
+            <span><strong id="ledger-stage">01 / 06 · 初见冬日</strong></span>
+            <span><span data-zh="已识" data-en="Discovered">已识</span> <strong id="ledger-discovered">04 / 37</strong></span>
+            <span><span data-zh="客厅陈设" data-en="Room Decor">客厅陈设</span> <strong id="ledger-placed">00</strong></span>
+          </div>
+
+          <div class="ledger-controls">
+            <button type="button" class="quiet-action" id="btn-demo">30s 自动演绎</button>
+            <button type="button" class="quiet-action" id="btn-oracle-run" data-zh="神谕一步" data-en="Oracle Step">神谕一步</button>
+            <button type="button" class="quiet-action" id="btn-dressup" data-zh="帽袜装扮" data-en="Dress Up">帽袜装扮</button>
+            <button type="button" class="quiet-action" id="btn-toss" data-zh="抛飞萌宠" data-en="Toss Pet">抛飞萌宠</button>
+            <button type="button" class="quiet-action" id="btn-sound">开启声音</button>
+            <button type="button" class="quiet-action" id="btn-reset" data-zh="归零" data-en="Reset">归零</button>
+          </div>
+        </div>
+
+        <div class="bench-subledger">
+          <p class="oracle-whisper" id="oracle-whisper">神谕 —— 试着把「冰雪」和「暖火」合在一起，为桌面端上第一杯热可可。</p>
+          <div class="ornament-beads" id="wb-beads" aria-label="Discovered Ornament Spheres"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACT III: Sticky 6-Plate Spatial Interaction Theater (Birch Linen -> Deep Spruce -> Midnight Aurora) -->
+    <section class="theater-track" id="theater">
+      <div class="theater-sticky">
+        <div class="theater-grid">
+          <div class="theater-meta">
+            <div class="eyebrow" data-zh="CHAPTER II  ·  六幕空间实景剧场" data-en="CHAPTER II  ·  SIX-ACT SPATIAL THEATER">CHAPTER II  ·  六幕空间实景剧场</div>
+            <div class="theater-numeral" id="theater-numeral">01 / 06</div>
+            <h2 class="theater-stage-title" id="theater-title">冬青星环与零配置开箱</h2>
+            <p class="theater-stage-desc" id="theater-desc">无需提前扫描房间。应用启动即在 97 面实景客厅的胸前展开浮空冬青星环与暗夜松绿 SpatialUI 面板，贴墙灯槽与电视背光随即柔和亮起。</p>
+            <div class="theater-spec" id="theater-spec">DEFAULTSTAGE MIXED  ·  97 REAL PLANES  ·  0 MATERIAL3</div>
+            <div class="theater-ticks" id="theater-ticks" aria-label="Spatial Theater Chapters"></div>
+          </div>
+
+          <div>
+            <div class="theater-viewport" id="theater-viewport" role="button" tabindex="0" aria-label="Inspect full-resolution spatial capture">
+              <img class="theater-plate is-first" src="./showcase/01_cold_launch.png" alt="冬青星环与零配置开箱">
+              <img class="theater-plate" src="./showcase/05_hero_closeup.png" alt="敞口流体真火壁炉与四支蓝底烛火">
+              <img class="theater-plate" src="./showcase/16_drag_fireplace.png" alt="手柄射线直接挪移壁炉与金色落点光环">
+              <img class="theater-plate" src="./showcase/17_grab_throw_creature.png" alt="抓起星尾雪狐半空扑腾与抛物线甩飞">
+              <img class="theater-plate" src="./showcase/14_v6_fireplace_stockings.png" alt="壁炉台沿迷你圣诞袜与戴帽伙伴">
+              <img class="theater-plate" src="./showcase/04_demo_finale.png" alt="夜间客厅终幕与贴墙回折拉花">
+            </div>
+            <div class="theater-plate-caption">
+              <span id="theater-plate-label">PLATE I · COLD LAUNCH &amp; FLOATING HOLLY RING</span>
+              <span data-zh="点击底片放大检视 ↗" data-en="CLICK PLATE TO ENLARGE ↗">点击底片放大检视 ↗</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACT IV: Four-Room Contact Sheet, Triple-Reel Screening Room, 37-Element Codex & Colophon -->
+    <section class="midnight-monograph" id="monograph">
+      <div class="wrap">
+        <!-- Four-Room Real Spatial Adaptation Strip -->
+        <div class="rooms-study" id="rooms">
+          <div class="section-header-split">
+            <div>
+              <div class="eyebrow" data-zh="CHAPTER III  ·  四房实景自适应" data-en="CHAPTER III  ·  FOUR-ROOM ADAPTATION">CHAPTER III  ·  四房实景自适应</div>
+              <h2 class="editorial-h2">
+                <span data-zh="同一个圣诞梦，随房间安放" data-en="One Holiday Dream,">同一个圣诞梦，随房间安放</span>
+                <em>Four Real Spaces</em>
+              </h2>
+            </div>
+            <p class="section-note" data-zh="在 PICO OS 6 实时空间平面与网格上原生推理摆放：客厅双翼拉开 4.17 m，卧室收进拱门凹位，无前桌展厅自动落位地板，零虚拟假桌。" data-en="Native spatial reasoning across live PICO OS 6 planes: 4.17 m living-room span, recessed bedroom alcove, and zero-fake-table floor display in open halls.">在 PICO OS 6 实时空间平面与网格上原生推理摆放：客厅双翼拉开 4.17 m，卧室收进拱门凹位，无前桌展厅自动落位地板，零虚拟假桌。</p>
+          </div>
+
+          <div class="room-strip" id="room-strip"></div>
+        </div>
+
+        <!-- Triple-Reel Cinema Screening Room (Store V8 + Four-Room Tour + V6 Interaction) -->
+        <div class="cinema-study" id="cinema">
+          <div class="section-header-split">
+            <div>
+              <div class="eyebrow" data-zh="CHAPTER IV  ·  三联 1080P60 放映室" data-en="CHAPTER IV  ·  TRIPLE-REEL CINEMA">CHAPTER IV  ·  三联 1080P60 放映室</div>
+              <h2 class="editorial-h2">
+                <span data-zh="三十八秒半，炉火到奇迹" data-en="Blender 5.3 CG">三十八秒半，炉火到奇迹</span>
+                <em>meets Live MR</em>
+              </h2>
+            </div>
+            <a class="hairline-link" href="./showcase/ChristmasGenesisLab_Store_Trailer.mp4" target="_blank" rel="noopener noreferrer" data-zh="下载 Store V8 1080p60 原片 (25.3 MB) ↗" data-en="Download Store V8 Master (25.3 MB) ↗">下载 Store V8 1080p60 原片 (25.3 MB) ↗</a>
+          </div>
+
+          <!-- Flagship Store V8 Screening Plate -->
+          <div class="film-frame" role="button" tabindex="0" data-open-reel="store_v8" aria-label="Play 38.5s Store V8 Commercial Trailer">
+            <img src="./showcase/store_trailer_preview.gif" alt="合成圣诞树 Store V8 旗舰商业宣传片七幕预览">
+            <div class="film-veil">
+              <div class="film-circle" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <polygon points="7,4 20,12 7,20" fill="currentColor"></polygon>
+                </svg>
+              </div>
+              <span class="film-label" data-zh="放映 Store 旗舰商业宣传片 V8 · 00:38.5 · 1080P60 · 33 处同步音效" data-en="PLAY STORE FLAGSHIP TRAILER V8 · 00:38.5 · 1080P60 · 33 SYNCED SFX">放映 Store 旗舰商业宣传片 V8 · 00:38.5 · 1080P60 · 33 处同步音效</span>
+            </div>
+          </div>
+
+          <!-- Interactive 7-Act Timecode Jump Strip -->
+          <div class="trailer-acts-strip" id="trailer-acts-strip" aria-label="Store V8 Seven-Act Timecodes"></div>
+
+          <!-- Companion Reels 02 & 03 -->
+          <div class="companion-reels" id="companion-reels"></div>
+        </div>
+
+        <!-- Hairline-Ruled 37-Element & 56-Recipe Holiday Codex -->
+        <div class="codex-monograph" id="codex">
+          <div class="codex-head">
+            <div>
+              <div class="eyebrow" data-zh="CHAPTER V  ·  冬夜物象录" data-en="CHAPTER V  ·  THE HOLIDAY CODEX">CHAPTER V  ·  冬夜物象录</div>
+              <h2 class="editorial-h2">
+                <span data-zh="三十七元素与五十六配方" data-en="Thirty-Seven Elements,">三十七元素与五十六配方</span>
+                <em>56 Pathways</em>
+              </h2>
+            </div>
+
+            <div class="codex-controls">
+              <input type="search" id="codex-search" class="hairline-search" placeholder="检索三十七元素、英文名或空间角色（如 雪狐 / 圣诞绒帽 / Fireplace）…" aria-label="Search thirty-seven elements">
+              <div class="codex-tabs" id="codex-tabs"></div>
+            </div>
+          </div>
+
+          <div class="codex-body">
+            <div class="codex-ledger" id="codex-ledger" role="listbox" aria-label="Thirty-Seven Elements Index"></div>
+            <aside class="specimen-note" id="specimen-note" aria-live="polite"></aside>
+          </div>
+        </div>
+
+        <!-- Architectural Engineering Colophon -->
+        <div class="colophon-specs" id="architecture">
+          <div class="eyebrow" data-zh="CHAPTER VI  ·  空间工艺与零依赖管线" data-en="CHAPTER VI  ·  SPATIAL CRAFT &amp; ARCHITECTURE">CHAPTER VI  ·  空间工艺与零依赖管线</div>
+          <h2 class="editorial-h2">
+            <span data-zh="原生构建于 PICO Spatial SDK 6.3.4" data-en="Native Kotlin &amp; PICO Spatial SDK 6.3.4">原生构建于 PICO Spatial SDK 6.3.4</span>
+            <em>V1.2.3</em>
+          </h2>
+
+          <div class="specs-columns">
+            <div class="spec-col">
+              <div class="spec-meta">I · ROOM-SCALE MR &amp; V1.2.3</div>
+              <h3 data-zh="五级配方加权转盘与全屋自适应" data-en="5-Tier Weighted Turntable &amp; Multi-Room MR">五级配方加权转盘与全屋自适应</h3>
+              <p data-zh="v1.2.3 结合 ChristmasHintEngine 建立五级配方导向转盘权重，新合成物享 28 秒防顶替保护期；DefaultStage 实时适配 97/57/71 面多房型，100% 原生 SpatialUI（0 Material 依赖）。" data-en="v1.2.3 introduces a 5-tier recipe-weighted turntable with 28s new-item protection, while DefaultStage adapts seamlessly across 97/57/71 real room planes in 100% SpatialUI (0 Material3).">v1.2.3 结合 ChristmasHintEngine 建立五级配方导向转盘权重，新合成物享 28 秒防顶替保护期；DefaultStage 实时适配 97/57/71 面多房型，100% 原生 SpatialUI（0 Material 依赖）。</p>
+              <div class="spec-meta">HomeStage.kt · ChristmasHintEngine.kt</div>
+            </div>
+
+            <div class="spec-col">
+              <div class="spec-meta">II · PROCEDURAL 3D &amp; FLUID FIRE</div>
+              <h3 data-zh="43 个程序化 GLB 与 32 帧流体真火" data-en="43 Procedural GLBs &amp; 32-Frame Fluid Fire">43 个程序化 GLB 与 32 帧流体真火</h3>
+              <p data-zh="全套 43 个圣诞 GLB 2.0 模型（96,124 三角面）与 1,254 项骨骼摆姿校验由 Python 管线生成；壁炉采用 32 张环面周期噪声直通 RGBA 序列以 20 fps 零堆分配流转。" data-en="All 43 GLB 2.0 holiday assets (96,124 tris) with 1,254 skeletal rig checks are procedurally generated; 32 toroidal-noise RGBA fire &amp; candle frames cycle at 20 fps with zero per-frame allocations.">全套 43 个圣诞 GLB 2.0 模型（96,124 三角面）与 1,254 项骨骼摆姿校验由 Python 管线生成；壁炉采用 32 张环面周期噪声直通 RGBA 序列以 20 fps 零堆分配流转。</p>
+              <div class="spec-meta">43 GLB · 32 RGBA · 1,254 RIG CHECKS</div>
+            </div>
+
+            <div class="spec-col">
+              <div class="spec-meta">III · VERIFIED QUALITY &amp; AUDIO</div>
+              <h3 data-zh="54 项单测与零冻结多房性能" data-en="54/54 JUnit 4 &amp; Zero-Freeze Capture">54 项单测与零冻结多房性能</h3>
+              <p data-zh="54/54 JUnit 4 测试全绿；四景 60.59 s 原始录屏（1,894 帧）超过 250 ms 帧间隔次数为 0；内置 132 秒圣诞华尔兹、24 秒八音盒与 12 种圣诞空间交互音效，全离线零云端密钥。" data-en="54/54 JUnit 4 tests pass; 60.59s multi-room raw captures record zero frame intervals over 250 ms; ships with 132s Christmas Waltz, music-box fallback, and 12 spatial SFX offline.">54 项单测全绿；四景 60.59 s 原始录屏（1,894 帧）超过 250 ms 帧间隔次数为 0；内置 132 秒圣诞华尔兹、24 秒八音盒与 12 种圣诞空间交互音效，全离线零云端密钥。</p>
+              <div class="spec-meta">54/54 TESTS · 0 FREEZES · RELEASE 37.9 MB</div>
+            </div>
+          </div>
+
+          <div class="artifact-strip">
+            <div class="artifact-strip-title" data-zh="在 PICO OS 6 头显或模拟器中，点亮属于你的圣诞夜" data-en="Install Natively on PICO OS 6 Headset or Emulator">在 PICO OS 6 头显或模拟器中，点亮属于你的圣诞夜</div>
+            <div class="artifact-actions">
+              <a class="hairline-link" href="https://github.com/Grayon/ChristmasWonderland/releases/download/v1.2.3/ChristmasWonderland-v1.2.3-release.apk" data-zh="下载 V1.2.3 Release APK (37.9 MB) ↓" data-en="Download V1.2.3 Release APK (37.9 MB) ↓">下载 V1.2.3 Release APK (37.9 MB) ↓</a>
+              <a class="hairline-link" href="https://github.com/Grayon/ChristmasWonderland/releases/download/v1.2.3/ChristmasWonderland-v1.2.3-debug.apk" data-zh="Debug APK (44.6 MB) ↓" data-en="Debug APK (44.6 MB) ↓">Debug APK (44.6 MB) ↓</a>
+              <a class="hairline-link" href="https://github.com/Grayon/ChristmasWonderland/blob/main/docs/SHOWCASE.md" target="_blank" rel="noopener noreferrer" data-zh="阅读声画展示馆 SHOWCASE.md ↗" data-en="Audio-Visual SHOWCASE.md ↗">阅读声画展示馆 SHOWCASE.md ↗</a>
+              <a class="hairline-link" href="https://github.com/Grayon/ChristmasWonderland" target="_blank" rel="noopener noreferrer" data-zh="GitHub 开源仓库 ↗" data-en="GitHub Repository ↗">GitHub 开源仓库 ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ACT VII: Emerald Pine Bokeh Closing Curtain & Four-Work Colophon -->
+  <footer class="next-curtain" id="finale">
+    <div class="curtain-backdrop" aria-hidden="true"></div>
+    <div class="wrap curtain-inner">
+      <div class="next-stage">
+        <img class="curtain-crest" src="./pages/icon.png?v=123" width="96" height="96" alt="合成圣诞树 3D 空间启动图标">
+        <div class="eyebrow" data-zh="RETURN TO INDEX  ·  GRAYON SPATIAL WORKS" data-en="RETURN TO INDEX  ·  GRAYON SPATIAL WORKS">RETURN TO INDEX  ·  GRAYON SPATIAL WORKS</div>
+        <a class="next-portal" href="https://grayon.github.io/">
+          <span class="next-portal-title">
+            <span data-zh="00 · Grayon 空间作品集总览" data-en="00 · Grayon Spatial Portfolio">00 · Grayon 空间作品集总览</span>
+            <em>grayon.github.io ↗</em>
+          </span>
+        </a>
+        <a class="hairline-link" style="margin-top:18px;" href="https://grayon.github.io/GenesisLab/" data-zh="或循环前往 01 · 创世实验台 Genesis Lab ↗" data-en="Or loop to 01 · Genesis Lab ↗">或循环前往 01 · 创世实验台 Genesis Lab ↗</a>
+      </div>
+
+      <div class="quartet-colophon">
+        <span>© 2026 Grayon · PICO × TRAE Holiday Wonderland · PICO Spatial SDK 6.3.4</span>
+        <nav class="quartet-inline-nav" aria-label="Grayon Spatial Works">
+          <a href="https://grayon.github.io/" data-zh="作品集总览" data-en="Index">作品集总览</a>
+          <a href="https://grayon.github.io/GenesisLab/">01 · Genesis Lab</a>
+          <a href="https://grayon.github.io/EchoesOfB612/">02 · Echoes of B-612</a>
+          <a href="https://grayon.github.io/Aetherwake/">03 · Aetherwake</a>
+          <a class="is-current" href="https://grayon.github.io/ChristmasWonderland/">04 · Christmas Tree</a>
+        </nav>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Edge-to-Edge Lightbox Modal -->
+  <div class="modal" id="lightbox-modal" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+    <div class="modal-stage">
+      <div class="modal-bar">
+        <div class="modal-title" id="lightbox-title">Plate</div>
+        <button type="button" class="quiet-trigger" id="lightbox-close" style="color:#F3EDE2;" data-zh="关闭 ESC" data-en="CLOSE ESC">关闭 ESC</button>
+      </div>
+      <div class="modal-media-wrap">
+        <img id="lightbox-img" src="./pages/hero_hearth.jpg" alt="">
+      </div>
+      <div class="modal-foot">
+        <span id="lightbox-caption"></span>
+        <div class="modal-step-controls">
+          <button type="button" class="quiet-trigger" id="lightbox-prev" style="color:#F3EDE2;" data-zh="← 上一幅" data-en="← PREV">← 上一幅</button>
+          <button type="button" class="quiet-trigger" id="lightbox-next" style="color:#F3EDE2;" data-zh="下一幅 →" data-en="NEXT →">下一幅 →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edge-to-Edge 1080p60 Screening Modal -->
+  <div class="modal" id="video-modal" role="dialog" aria-modal="true" aria-labelledby="video-modal-title">
+    <div class="modal-stage">
+      <div class="modal-bar">
+        <div class="modal-title" id="video-modal-title">Store Trailer V8</div>
+        <button type="button" class="quiet-trigger" id="video-close" style="color:#F3EDE2;" data-zh="关闭 ESC" data-en="CLOSE ESC">关闭 ESC</button>
+      </div>
+      <div class="modal-media-wrap">
+        <video id="promo-video" controls playsinline preload="metadata" poster="./pages/hero_hearth.jpg"></video>
+      </div>
+      <div class="modal-foot">
+        <span id="video-modal-spec">1080P60 · BLENDER 5.3 CG × PICO MR</span>
+        <a id="video-modal-download" class="quiet-trigger" style="color:#E2B974;" href="./showcase/ChristmasGenesisLab_Store_Trailer.mp4" target="_blank" rel="noopener noreferrer" data-zh="下载 MP4 原片 ↗" data-en="DOWNLOAD MP4 ↗">下载 MP4 原片 ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="./pages/data.js?v=123"></script>
+  <script src="./pages/audio.js?v=123"></script>
+  <script src="./pages/workbench.js?v=123"></script>
+  <script src="./pages/app.js?v=123"></script>
+</body>
+</html>

@@ -4,6 +4,7 @@
 
 **PICO × TRAE「圣诞空间奇境」参赛作品 · 全屋 Mixed Reality 空间炼金奇境（V6）**
 
+[![Interactive Pages](https://img.shields.io/badge/GitHub%20Pages-交互专题主页-E2B974?style=flat-square)](https://grayon.github.io/ChristmasWonderland/)
 [![PICO Spatial SDK](https://img.shields.io/badge/PICO%20Spatial%20SDK-6.3.4-00A86B?style=flat-square)](https://developer.picoxr.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Android API](https://img.shields.io/badge/Android-API%2035%20%7C%20arm64--v8a-3DDC84?style=flat-square&logo=android&logoColor=white)](#build)
@@ -13,7 +14,7 @@
 [![PICO Store Trailer](https://img.shields.io/badge/PICO%20Store%20V8-Blender%20CG%20%2B%20MR%20%C2%B7%201080p60%20%C2%B7%2025.338%20MiB-C70E32?style=flat-square)](#store-trailer)
 [![Store Soundtrack](https://img.shields.io/badge/Store%20Audio-Waltz%20%2B%20Orchestra%20%2B%2033%20SFX-B22222?style=flat-square)](docs/SHOWCASE.md#store-trailer)
 
-[Store 旗舰宣传片](#store-trailer) · [V6 亮点](#highlights) · [四景巡游](#video) · [实操互动演示](#interaction-demo) · [声画展示馆](docs/SHOWCASE.md) · [配方速查](#recipes) · [性能实测](#performance) · [构建与部署](#build)
+[交互专题主页](https://grayon.github.io/ChristmasWonderland/) · [Store 旗舰宣传片](#store-trailer) · [V6 亮点](#highlights) · [四景巡游](#video) · [实操互动演示](#interaction-demo) · [声画展示馆](docs/SHOWCASE.md) · [配方速查](#recipes) · [性能实测](#performance) · [构建与部署](#build)
 
 ![《合成圣诞树》PICO Store 2.5K 旗舰海报：旺火壁炉、雪景圣诞树、流光炼金环四元素球、雪狐驯鹿与极光窗景](vibelab/assets/cover_landscape_2560x1440.jpg)
 
